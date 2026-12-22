@@ -1,8 +1,11 @@
 // Sparks, smoke, tracers, shock rings and flying debris.
 import * as THREE from 'three';
+import { pixelTexture, retro, rand } from './retro.js';
 
 const rnd = (s) => (Math.random() - 0.5) * 2 * s;
 const v = new THREE.Vector3();
+
+export const SCALE = { uScale: { value: 300 } }; // set from the picture height
 
 class Particles {
   constructor(scene, max, additive) {
@@ -12,11 +15,13 @@ class Particles {
     for (const [name, n] of [['position', 3], ['color', 3], ['size', 1], ['alpha', 1]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(max * n), n));
     const points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      vertexShader: `attribute float size, alpha; attribute vec3 color; varying vec4 vC;
+      uniforms: SCALE,
+      vertexShader: `uniform float uScale; attribute float size, alpha; attribute vec3 color; varying vec4 vC;
         void main(){ vC = vec4(color, alpha); vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = min(size * 700.0 / -mv.z, ${additive ? '16.0' : '150.0'}); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec4 vC; void main(){ vec2 c = gl_PointCoord - 0.5; float d = dot(c, c) * 4.0;
-          if (d > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a * (1.0 - d)); }`,
+          gl_PointSize = min(max(1.0, size * uScale / -mv.z), ${additive ? '6.0' : '9.0'}); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec4 vC; void main(){ // hard squares that blink out in a checker pattern instead of fading
+          if (vC.a < 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) > 0.5) discard;
+          if (vC.a < 0.02) discard; gl_FragColor = vec4(vC.rgb, 1.0); }`,
     }));
     points.frustumCulled = false;
     scene.add(points);
@@ -43,14 +48,15 @@ class Particles {
   }
 }
 
-export const COL = { spark: [4, 2, 0.7], hot: [5, 3.6, 2], red: [4, 0.5, 0.2], cold: [1, 2.6, 3.4], dust: [0.2, 0.22, 0.25], oil: [0.035, 0.008, 0.008] };
-const DEBRIS = 260;
+export const COL = { spark: [4, 2, 0.7], hot: [5, 3.6, 2], red: [4, 0.5, 0.2], cold: [1, 2.6, 3.4], dust: [0.22, 0.17, 0.16], blood: [0.62, 0.006, 0.006], gore: [0.26, 0, 0.004], mist: [0.4, 0.01, 0.01] };
+const DEBRIS = 320, SPLATS = 420;
 
 export class FX {
   constructor(scene, arena) {
     this.arena = arena;
     this.glow = new Particles(scene, 1400, true);
-    this.smoke = new Particles(scene, 500, false);
+    this.smoke = new Particles(scene, 1100, false);
+    this.makeSplats(scene);
     // tracers
     this.nT = 40; this.tNext = 0; this.tLife = new Float32Array(this.nT);
     const g = new THREE.BufferGeometry();
@@ -61,13 +67,13 @@ export class FX {
     scene.add(this.tracers);
     // shock rings
     this.rings = Array.from({ length: 6 }, () => {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.25, 0.9), transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.5, 0.7), transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       m.visible = false; m.life = 0; scene.add(m); return m;
     });
     // chunks of machine
     this.debris = Array.from({ length: DEBRIS }, () => ({ life: 0 }));
     this.dNext = 0;
-    this.dMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.5 }), DEBRIS);
+    this.dMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), retro(0xffffff), DEBRIS);
     this.dMesh.frustumCulled = false; this.dMesh.castShadow = true;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < DEBRIS; i++) { this.dMesh.setMatrixAt(i, zero); this.dMesh.setColorAt(i, new THREE.Color(1, 1, 1)); }
@@ -91,8 +97,44 @@ export class FX {
   puff(p, n, size, col = COL.dust, speed = 1.5) {
     for (let i = 0; i < n; i++) this.smoke.emit(p, v.set(rnd(speed), rnd(speed) * 0.5 + 0.4, rnd(speed)), col, size * (0.6 + Math.random() * 0.8), 0.4 + Math.random() * 0.7, 0, 0.45);
   }
-  oil(p, dir, n) {
-    for (let i = 0; i < n; i++) this.smoke.emit(p, v.set(dir.x * 5 + rnd(3), rnd(2.5) + 1.5, dir.z * 5 + rnd(3)), COL.oil, 0.05 + Math.random() * 0.09, 0.9, 13, 1);
+  // blood flying mostly along `dir`
+  blood(p, dir, n, speed = 5) {
+    for (let i = 0; i < n; i++) {
+      const k = speed * Math.random() * 1.3;
+      this.smoke.emit(p, v.set(dir.x * k + rnd(3.2), dir.y * k + rnd(3) + 2.2, dir.z * k + rnd(3.2)), Math.random() < 0.7 ? COL.blood : COL.gore, 0.05 + Math.random() * 0.11, 0.7 + Math.random() * 0.7, 15);
+    }
+  }
+  // stains that stay on whatever the blood reaches; the oldest are reused
+  makeSplats(scene) {
+    const S = 32, dots = Array.from({ length: 26 }, () => { const a = rand() * 6.28, d = rand() * 13; return [16 + Math.cos(a) * d, 16 + Math.sin(a) * d, d < 5 ? 5.5 : 1 + rand() * 2.4]; });
+    const inside = (x, y, grow = 0) => dots.some(([a, b, r]) => (x - a) ** 2 + (y - b) ** 2 < (r + grow) ** 2);
+    const map = pixelTexture(S, [150, 6, 6], (x, y) => (inside(x, y, -1.2) ? (rand() < 0.15 ? 1.3 : 1) : 0.62), (x, y) => (inside(x, y) ? 255 : 0));
+    map.generateMipmaps = false; map.minFilter = THREE.NearestFilter;
+    const mat = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, SPLATS);
+    this.splats.frustumCulled = false; this.splats.receiveShadow = true; this.sNext = 0;
+    this.clearSplats(); scene.add(this.splats);
+  }
+  clearSplats() { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < SPLATS; i++) this.splats.setMatrixAt(i, z); this.splats.instanceMatrix.needsUpdate = true; }
+  splatter(p, dir, n, size) {
+    const d = new THREE.Vector3(), o = new THREE.Object3D();
+    for (let i = 0; i < n; i++) {
+      d.set(dir.x + rnd(0.9), dir.y * 0.8 - 0.35 + rnd(0.6), dir.z + rnd(0.9)).normalize();
+      const h = this.arena.raycast(p, d, 9);
+      if (!h || (h.box && h.box.moves)) continue; // not on doors: they slide away
+      o.position.copy(p).addScaledVector(d, h.dist);
+      let s = size * (0.4 + Math.random() * 0.8) * (1 - h.dist / 16);
+      if (h.box) { // shrink to fit, so stains don't hang off edges
+        const q = o.position, k = h.box, m = h.normal;
+        const room = Math.min(m.x ? 99 : Math.min(q.x - k.x0, k.x1 - q.x), m.y ? 99 : Math.min(q.y - k.y0, k.y1 - q.y), m.z ? 99 : Math.min(q.z - k.z0, k.z1 - q.z));
+        s = Math.min(s, room * 2);
+        if (s < 0.15) continue;
+      }
+      o.position.addScaledVector(h.normal, 0.006 + (this.sNext % 12) * 0.0008);
+      o.lookAt(v.copy(o.position).add(h.normal)); o.rotateZ(Math.random() * 6.28); o.scale.setScalar(s); o.updateMatrix();
+      this.splats.setMatrixAt(this.sNext, o.matrix); this.sNext = (this.sNext + 1) % SPLATS;
+    }
+    this.splats.instanceMatrix.needsUpdate = true;
   }
   ring(p, dir, size) {
     const m = this.rings.reduce((a, b) => (a.life < b.life ? a : b));

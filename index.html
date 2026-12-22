@@ -15,34 +15,31 @@
     <div id="hurtdir"><i></i></div>
     <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
     <div id="hitmarker"><b></b><b></b><b></b><b></b></div>
-    <div id="hostiles"><span>HOSTILES</span><strong id="hostileNum">0</strong></div>
-    <div id="vitals">
-      <span class="label">INTEGRITY</span>
-      <div id="hpNum">100</div>
+    <div id="hostiles" class="box"><div data-px="2" data-col="#ff3b22">HOSTILES</div><div id="hostileNum" data-px="5">0</div></div>
+    <div id="vitals" class="box">
+      <div class="row"><div data-px="2" data-col="#ff3b22">INTEGRITY</div><div id="hpNum" data-px="4">100</div></div>
       <div class="bar"><div id="hpFill"></div></div>
-    </div>
-    <div id="weapon">
-      <span class="label" id="shellLabel">SHELLS</span>
-      <div id="shells"></div>
+      <div class="row"><div id="shellLabel" data-px="2" data-col="#ffb02e">SHELLS</div><div id="shells"></div></div>
     </div>
   </div>
 
   <div id="overlay">
-    <h1>WRATH</h1>
+    <h1 data-px="16" data-col="#ff2a14">WRATH</h1>
     <table>
-      <tr><td>W A S D</td><td>Move</td></tr>
-      <tr><td>Shift</td><td>Sprint</td></tr>
-      <tr><td>C</td><td>Slide (hold)</td></tr>
-      <tr><td>Space</td><td>Jump</td></tr>
-      <tr><td>Right click / F</td><td>Fist. Speed adds damage</td></tr>
-      <tr><td>Left click</td><td>Shotgun</td></tr>
-      <tr><td>R</td><td>Reload</td></tr>
-      <tr><td>M</td><td>Mute</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">WASD</td><td data-px="2">Move</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">Shift</td><td data-px="2">Sprint</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">C</td><td data-px="2">Slide - hold</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">Space</td><td data-px="2">Jump</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">Right click / F</td><td data-px="2">Fist - speed adds damage</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">Left click</td><td data-px="2">Shotgun</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">R</td><td data-px="2">Reload</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">P</td><td data-px="2">Pixel size</td></tr>
+      <tr><td data-px="2" data-col="#ffb02e">M</td><td data-px="2">Mute</td></tr>
     </table>
-    <div id="startText">LOADING</div>
+    <div id="startText" data-px="3">LOADING</div>
   </div>
-  <div id="pause" class="hidden"><h2>PAUSED</h2><p>Click to resume</p></div>
-  <div id="dead" class="hidden"><h2>OFFLINE</h2><p id="deadStats"></p><p id="deadSub"></p></div>
+  <div id="pause" class="hidden"><h2 data-px="8">PAUSED</h2><p data-px="2">Click to resume</p></div>
+  <div id="dead" class="hidden"><h2 data-px="10" data-col="#ff2a14">OFFLINE</h2><p id="deadStats" data-px="3"></p><p id="deadSub" data-px="2"></p></div>
 
   <script>
     // Three.js comes through serve.mjs on your own computer (it keeps a copy),

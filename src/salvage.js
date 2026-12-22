@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { audio } from './audio.js';
 import { COL } from './fx.js';
+import { retro } from './retro.js';
 
 // ---------- tuning ----------
 export const SALVAGE = {
@@ -14,10 +15,10 @@ export const SALVAGE = {
   grab: 1.1,
 };
 
-const metal = new THREE.MeshStandardMaterial({ color: 0x9aa7b0, roughness: 0.3, metalness: 0.6 });
-const cell = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 2.6, 3.4) });
+const metal = retro(0xd0dce4);
+const cell = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 2.6, 3.4) });
 const GEO = {
-  drum: new THREE.CylinderGeometry(0.1, 0.1, 0.26, 10), band: new THREE.CylinderGeometry(0.11, 0.11, 0.07, 10),
+  drum: new THREE.CylinderGeometry(0.1, 0.1, 0.26, 6), band: new THREE.CylinderGeometry(0.11, 0.11, 0.07, 6),
   plate: new THREE.BoxGeometry(0.3, 0.06, 0.22), line: new THREE.BoxGeometry(0.31, 0.065, 0.05),
 };
 function partMesh() {

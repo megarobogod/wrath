@@ -8,6 +8,7 @@ import { audio } from './audio.js';
 import { SALVAGE } from './salvage.js';
 import { HALF } from './arena.js';
 import { COL } from './fx.js';
+import { retro, rough, shape } from './retro.js';
 
 // ---------- tuning ----------
 export const CYBORG = {
@@ -32,18 +33,13 @@ const angleTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 // ---------------------------------------------------------------- the model
 const MAT = {
-  armour: new THREE.MeshStandardMaterial({ color: 0x9aa4ad, roughness: 0.5, metalness: 0.2 }),
-  frame: new THREE.MeshStandardMaterial({ color: 0x343b43, roughness: 0.45, metalness: 0.3 }),
-  cloth: new THREE.MeshStandardMaterial({ color: 0x55595a, roughness: 0.95 }),
-  skin: new THREE.MeshStandardMaterial({ color: 0xc79a82, roughness: 0.8 }),
-  mark: new THREE.MeshStandardMaterial({ color: 0xd8652a, roughness: 0.7 }),
+  armour: retro(0xd8cfc4), frame: retro(0x5c525e), cloth: retro(0x7a5648, rough),
+  skin: retro(0xe0a080, rough), mark: retro(0xf0401c, rough), meat: retro(0xb01010, rough),
 };
-const geos = new Map();
-function box(parent, mat, w, h, d, x, y, z, rx = 0) {
-  const key = `${w},${h},${d}`;
-  if (!geos.has(key)) geos.set(key, new THREE.BoxGeometry(w, h, d));
-  const m = new THREE.Mesh(geos.get(key), mat);
-  m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true;
+// a tapered low-poly piece: size, place, then how wide the top and bottom are
+function box(parent, mat, w, h, d, x, y, z, top = 1, bottom = 1, sides = 4) {
+  const m = new THREE.Mesh(shape(w, h, d, top, bottom, sides), mat);
+  m.position.set(x, y, z); m.castShadow = true;
   parent.add(m); return m;
 }
 const group = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
@@ -54,44 +50,50 @@ function buildRig() {
   const r = { root: new THREE.Group() };
   r.optic = new THREE.MeshBasicMaterial();
   r.hips = group(r.root, 0, 0.94, 0);
-  box(r.hips, MAT.frame, 0.32, 0.18, 0.22, 0, 0, 0);
+  box(r.hips, MAT.frame, 0.34, 0.2, 0.24, 0, 0, 0, 0.8, 1.1);
+  box(r.hips, MAT.armour, 0.16, 0.24, 0.08, 0, -0.06, -0.13, 1.1, 0.5);
   r.torso = group(r.hips, 0, 0.08, 0);
-  box(r.torso, MAT.cloth, 0.3, 0.22, 0.2, 0, 0.1, 0);
-  box(r.torso, MAT.armour, 0.5, 0.34, 0.3, 0, 0.36, 0);
-  box(r.torso, MAT.frame, 0.3, 0.4, 0.14, 0, 0.36, 0.2);        // power pack
-  box(r.torso, MAT.mark, 0.12, 0.05, 0.31, -0.14, 0.44, -0.003);
-  const coil = box(r.torso, r.optic, 0.2, 0.04, 0.02, 0, 0.46, 0.275);
-  coil.castShadow = false;
+  box(r.torso, MAT.meat, 0.24, 0.24, 0.18, 0, 0.1, 0, 1.1, 0.9, 6);  // the soft part between the plates
+  box(r.torso, MAT.frame, 0.07, 0.26, 0.1, 0, 0.1, 0.1);              // spine
+  box(r.torso, MAT.armour, 0.5, 0.36, 0.34, 0, 0.37, 0, 1.12, 0.66);
+  box(r.torso, MAT.frame, 0.34, 0.42, 0.18, 0, 0.4, 0.22, 0.7, 1);   // power pack and its two exhausts
+  for (const s of [-1, 1]) box(r.torso, MAT.frame, 0.08, 0.34, 0.08, s * 0.13, 0.66, 0.26, 0.7, 1, 6);
+  box(r.torso, MAT.mark, 0.14, 0.12, 0.04, -0.13, 0.42, -0.165);
+  box(r.torso, r.optic, 0.1, 0.1, 0.03, 0.1, 0.4, -0.16, 1, 1, 6).castShadow = false;
   r.head = group(r.torso, 0, 0.56, 0);
-  box(r.head, MAT.frame, 0.12, 0.1, 0.12, 0, 0.02, 0);
-  box(r.head, MAT.skin, 0.17, 0.12, 0.19, 0, 0.11, -0.01);      // jaw
-  box(r.head, MAT.armour, 0.22, 0.17, 0.25, 0, 0.23, 0);        // skull plate
-  box(r.head, r.optic, 0.17, 0.045, 0.03, 0, 0.21, -0.125).castShadow = false;
+  box(r.head, MAT.frame, 0.12, 0.12, 0.12, 0, 0.02, 0, 1, 1, 6);
+  box(r.head, MAT.skin, 0.17, 0.13, 0.19, 0, 0.11, -0.02, 1.1, 0.7);    // bare jaw
+  box(r.head, MAT.armour, 0.26, 0.17, 0.3, 0, 0.245, 0.01, 0.84, 1.05);  // helmet
+  box(r.head, MAT.mark, 0.05, 0.07, 0.28, 0, 0.35, 0.02, 0.8, 1);        // stripe over the top
+  for (const s of [-1, 1]) box(r.head, MAT.frame, 0.05, 0.13, 0.12, s * 0.14, 0.21, 0.03, 0.8, 1, 6);
+  box(r.head, r.optic, 0.2, 0.05, 0.05, 0, 0.215, -0.14).castShadow = false;
   const arm = (side, flesh) => {
-    const a = group(r.torso, side * 0.32, 0.46, 0);
-    box(a, MAT.armour, 0.17, 0.16, 0.2, side * 0.02, 0, 0);
-    box(a, flesh ? MAT.cloth : MAT.frame, 0.11, 0.3, 0.12, 0, -0.18, 0);
+    const a = group(r.torso, side * 0.34, 0.46, 0);
+    box(a, MAT.armour, 0.24, 0.22, 0.27, side * 0.03, 0.02, 0, 0.55, 1.1);
+    box(a, flesh ? MAT.cloth : MAT.frame, 0.12, 0.3, 0.13, 0, -0.18, 0, 1.1, 0.8, 6);
     const f = group(a, 0, -0.32, 0);
-    box(f, flesh ? MAT.skin : MAT.frame, 0.09, 0.27, 0.1, 0, -0.12, 0);
-    if (!flesh) box(f, MAT.armour, 0.12, 0.17, 0.13, 0, -0.1, 0);
-    box(f, flesh ? MAT.skin : MAT.frame, 0.1, 0.1, 0.11, 0, -0.29, 0);
+    if (flesh) box(f, MAT.skin, 0.1, 0.27, 0.11, 0, -0.12, 0, 1.15, 0.75, 6);
+    else { box(f, MAT.frame, 0.07, 0.27, 0.07, 0, -0.12, 0, 1, 1, 6); box(f, MAT.armour, 0.16, 0.2, 0.18, 0, -0.13, 0, 0.7, 1.05, 6); }
+    box(f, flesh ? MAT.skin : MAT.frame, 0.11, 0.12, 0.12, 0, -0.3, 0, 1, 0.7);
     return [a, f];
   };
   [r.armL, r.foreL] = arm(-1, true);
   [r.armR, r.foreR] = arm(1, false);
   r.gun = group(r.foreR, 0, -0.32, 0);
   r.gun.rotation.x = -Math.PI / 2;
-  box(r.gun, MAT.frame, 0.07, 0.11, 0.5, 0, 0.03, -0.14);
-  box(r.gun, MAT.armour, 0.045, 0.045, 0.3, 0, 0.05, -0.5);
+  box(r.gun, MAT.frame, 0.09, 0.15, 0.5, 0, 0.03, -0.14, 0.7, 1);
+  box(r.gun, MAT.mark, 0.095, 0.05, 0.14, 0, 0.03, -0.1);
+  box(r.gun, MAT.armour, 0.06, 0.06, 0.34, 0, 0.05, -0.5);
   r.muzzle = group(r.gun, 0, 0.05, -0.68);
   const leg = (side) => {
     const l = group(r.hips, side * 0.12, -0.02, 0);
-    box(l, MAT.cloth, 0.15, THIGH, 0.17, 0, -THIGH / 2, 0);
-    box(l, MAT.armour, 0.16, 0.22, 0.06, 0, -0.2, -0.08);
+    box(l, MAT.cloth, 0.17, THIGH, 0.19, 0, -THIGH / 2, 0, 1.1, 0.75, 6);
+    box(l, MAT.armour, 0.18, 0.26, 0.09, 0, -0.2, -0.09, 1, 0.7);
     const k = group(l, 0, -THIGH, 0);
-    box(k, MAT.frame, 0.11, SHIN - 0.06, 0.12, 0, -SHIN / 2 + 0.03, 0);
-    box(k, MAT.armour, 0.14, 0.26, 0.06, 0, -0.17, -0.07);
-    box(k, MAT.frame, 0.13, 0.07, 0.28, 0, -SHIN + 0.035, -0.05);
+    box(k, MAT.armour, 0.15, 0.13, 0.17, 0, 0, -0.03, 0.7, 0.9);        // knee
+    box(k, MAT.frame, 0.09, SHIN - 0.06, 0.1, 0, -SHIN / 2 + 0.03, 0, 1, 0.8, 6);
+    box(k, MAT.armour, 0.17, 0.28, 0.16, 0, -0.24, -0.02, 0.65, 1.1);
+    box(k, MAT.frame, 0.17, 0.09, 0.32, 0, -SHIN + 0.045, -0.06, 0.65, 1);
     return [l, k];
   };
   [r.legL, r.shinL] = leg(-1);
@@ -333,7 +335,7 @@ class Cyborg {
     r.gun.visible = this.armed;
     // the optic: steady red when calm, flares before a shot, white and failing in panic
     if (this.flash > 0) r.optic.color.setRGB(6, 6, 6);
-    else if (this.tell > 0 || this.burst) r.optic.color.setRGB(9, 2.6, 0.7);
+    else if (this.tell > 0 || this.burst) r.optic.color.setRGB(9, 6, 1);
     else if (st === 'panic' || st === 'cornered') { const f = Math.sin(t * 31) + Math.sin(t * 19) > -0.3 ? 3 : 0.25; r.optic.color.setRGB(f, f, f); }
     else { const f = st === 'waver' && Math.sin(t * 24) < -0.4 ? 0.6 : 3; r.optic.color.setRGB(f, f * 0.14, f * 0.06); }
     r.root.position.copy(this.pos);
@@ -345,7 +347,7 @@ class Cyborg {
 class Bolts {
   constructor(scene) {
     this.max = 90; this.list = [];
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.9), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 1.7, 0.5) }), this.max);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.13, 0.75), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.2, 0.3) }), this.max);
     this.mesh.frustumCulled = false; this.mesh.count = 0;
     scene.add(this.mesh);
     this.o = new THREE.Object3D();
@@ -428,12 +430,16 @@ export class Enemies {
     e.r.root.traverse((m) => {
       if (!m.isMesh || m.material === e.r.optic || !e.r.gun.visible && m.parent === e.r.gun) return;
       m.getWorldPosition(p);
-      const g = m.geometry.parameters;
+      const g = m.geometry.size;
       v.set(dir.x * force * rand(0.2, 1) + rand(-3.5, 3.5), rand(1, 7), dir.z * force * rand(0.2, 1) + rand(-3.5, 3.5));
-      fx.chunk(p, v, g.width, g.height, g.depth, m.material.color);
+      fx.chunk(p, v, ...g, m.material.color);
     });
     p.set(e.pos.x, e.pos.y + 1.1, e.pos.z);
-    fx.sparks(p, dir, 34, 8); fx.oil(p, dir, 26); fx.puff(p, 8, 0.5);
+    for (let i = 0; i < 9; i++) { // the part of it that was still a person
+      v.set(dir.x * force * rand(0, 0.8) + rand(-4, 4), rand(2, 8), dir.z * force * rand(0, 0.8) + rand(-4, 4));
+      const w = rand(0.07, 0.17); fx.chunk(p, v, w, w * rand(0.6, 1), w, MAT.meat.color);
+    }
+    fx.sparks(p, dir, 20, 8); fx.blood(p, dir, 70, 7); fx.splatter(p, dir, 16, 1.5); fx.puff(p, 5, 0.4, COL.mist);
     audio.shatter(e.pos);
   }
   updateCorpse(e, dt) {
@@ -444,7 +450,7 @@ export class Enemies {
     r.position.copy(e.pos); r.position.y += 0.3;
     r.rotation.y = Math.atan2(e.dir.x, e.dir.z); // facing where the hit came from
     r.rotation.x = Math.min(1.5, e.t * e.spin);
-    if (Math.random() < dt * 60) game.fx.sparks(new THREE.Vector3(e.pos.x, e.pos.y + 0.8, e.pos.z), e.dir, 1, 2);
+    if (Math.random() < dt * 60) { const q = new THREE.Vector3(e.pos.x, e.pos.y + 0.8, e.pos.z); game.fx.blood(q, e.dir, 3, 2); if (Math.random() < 0.35) game.fx.splatter(q, new THREE.Vector3(0, -1, 0), 1, 0.7); }
     // bowls over anyone in the way
     for (const o of [...this.list]) {
       if (e.hitSet.has(o) || Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) > 1.2 || Math.abs(o.pos.y - e.pos.y) > 1.6) continue;

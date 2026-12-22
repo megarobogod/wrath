@@ -176,7 +176,7 @@ export class Player {
     for (const e of hits) {
       const dir = new THREE.Vector3(aim.x, Math.max(0, aim.y), aim.z).normalize();
       const at = new THREE.Vector3(e.pos.x, e.pos.y + 1.25, e.pos.z).addScaledVector(dir, -0.3);
-      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); game.fx.oil(at, dir, 10);
+      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); game.fx.blood(at, dir, 30, 8); game.fx.splatter(at, dir, 5, 0.9);
       if (e.damage(this.power, 'fist', dir, game)) killed = true;
     }
     game.hitstop = killed ? FIST.killstop : FIST.hitstop;
@@ -219,7 +219,7 @@ export class Player {
       if (hit) {
         const fall = clamp(1 - (dist - w.falloff[0]) / (w.falloff[1] - w.falloff[0]) * 0.8, 0.2, 1);
         dealt.set(hit, (dealt.get(hit) || 0) + w.damage * fall * (head ? w.head : 1));
-        game.fx.sparks(at, d.clone().negate(), 3, 4); game.fx.oil(at, d, 2);
+        game.fx.sparks(at, d.clone().negate(), 3, 4); game.fx.blood(at, d, 5); if (Math.random() < 0.4) game.fx.splatter(at, d, 1, 0.8);
       } else if (wall) { game.fx.sparks(at, wall.normal, 3, 3); game.fx.puff(at, 1, 0.22); }
     }
     let killed = false;

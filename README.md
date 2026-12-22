@@ -25,12 +25,13 @@ Then open http://localhost:5177. The first run downloads Three.js and keeps a co
 | Right click or F | Fist. The faster you're moving, the harder it hits |
 | Left click | Shotgun |
 | R | Reload |
+| P | Pixel size: normal, chunkier, sharper |
 | M | Mute |
 | Esc | Pause |
 
 ## If it runs slowly
 
-It lowers its own resolution when frames are slow. On a laptop with two graphics chips, Windows may be running the browser on the weak one: Settings > System > Display > Graphics, pick your browser, and choose High performance.
+Press P for bigger pixels, which is less work. On a laptop with two graphics chips, Windows may be running the browser on the weak one: Settings > System > Display > Graphics, pick your browser, and choose High performance.
 
 ## Files
 
@@ -41,5 +42,6 @@ It lowers its own resolution when frames are slow. On a laptop with two graphics
 | `src/enemies.js` | The cyborgs, their fear, their shots, waves. Tuning in `CYBORG`, `FEAR`, `GUN` |
 | `src/salvage.js` | Parts and healing. Tuning in `SALVAGE` |
 | `src/arena.js` | The level, doors, lights, collision |
+| `src/retro.js` | The look: pixel textures, low-poly shapes, the pixel font |
 | `src/viewmodel.js` | The arms on screen |
 | `src/fx.js`, `src/audio.js`, `src/hud.js` | Effects, sound, HUD |

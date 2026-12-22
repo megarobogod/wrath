@@ -4,30 +4,24 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Arena } from './arena.js';
 import { Player } from './player.js';
 import { Enemies } from './enemies.js';
 import { Salvage } from './salvage.js';
 import { ViewModel } from './viewmodel.js';
-import { FX } from './fx.js';
+import { FX, SCALE } from './fx.js';
 import { Hud } from './hud.js';
 import { audio } from './audio.js';
+import { LINES, pixelateAll, setText } from './retro.js';
 
 const TEST = location.hash.includes('test'); // #test: starts at once, no mouse capture, for automated checks
-const MAX_PIXEL_RATIO = 1.25;                // sharpest it will draw
-const MIN_PIXEL_RATIO = 0.6;                 // it drops towards this by itself when the frame rate is low
 const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------- drawing
 const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
-renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.type = THREE.BasicShadowMap; // hard, blocky shadow edges
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(80, innerWidth / innerHeight, 0.05, 900);
 const flashLight = new THREE.PointLight(0xffb070, 0, 16, 1.8);
@@ -39,28 +33,47 @@ const player = new Player(camera);
 const enemies = new Enemies(scene);
 const salvage = new Salvage(scene);
 const vm = new ViewModel(innerWidth / innerHeight);
+pixelateAll();
 const hud = new Hud();
 
-const pr = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { type: THREE.HalfFloatType, samples: 2 }));
+const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const vmPass = new RenderPass(vm.scene, vm.camera); vmPass.clear = false; vmPass.clearDepth = true;
 composer.addPass(vmPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 1.0);
-const bloomSize = bloom.setSize.bind(bloom);
-bloom.setSize = (w, h) => bloomSize(w / 2, h / 2); // the glow is blurry anyway, so half size is free speed
-composer.addPass(bloom);
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(640, 480), 0.32, 0.35, 1.0));
+// the last pass: keep bright colours loud instead of washing out, then cut the
+// picture down to a few levels per channel with an ordered dither
 const grade = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uSplit: { value: 0 }, uDead: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uSplit, uDead; varying vec2 vUv;
-    void main(){ vec2 c = vUv - 0.5; float r = dot(c, c); vec2 o = c * r * uSplit * 0.03;
-      vec3 col = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
-      float l = dot(col, vec3(0.3, 0.59, 0.11)); col = mix(col, vec3(l * 1.1, l * 0.35, l * 0.3), uDead * 0.8);
-      gl_FragColor = vec4(col * (1.0 - r * 0.75), 1.0); }`,
+    float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+    float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+    void main(){ vec2 o = (vUv - 0.5) * uSplit * 0.005;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
+      float m = max(c.r, max(c.g, c.b));
+      if (m > 1.0) c = mix(c / m, vec3(1.0), clamp((m - 1.0) * 0.07, 0.0, 0.75));
+      float l = dot(c, vec3(0.3, 0.59, 0.11)); c = mix(vec3(l), c, 1.18);
+      c = mix(c, vec3(l * 1.4, 0.0, 0.0), uDead * 0.85);
+      c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+      const float N = 22.0;
+      c = floor(c * N + bayer4(gl_FragCoord.xy)) / N;
+      gl_FragColor = vec4(c, 1.0); }`,
 });
 composer.addPass(grade);
-composer.addPass(new OutputPass());
+
+// Draw small and let the browser blow it up with hard pixels. Each game pixel is a
+// whole number of screen pixels, so they all come out the same size.
+let lines = 0;
+function resize() {
+  const n = Math.max(1, Math.round(innerHeight * devicePixelRatio / LINES[lines]));
+  renderer.setPixelRatio(devicePixelRatio / n); renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(devicePixelRatio / n); composer.setSize(innerWidth, innerHeight);
+  SCALE.uScale.value = innerHeight * devicePixelRatio / n * 0.6;
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vm.resize(camera.aspect);
+}
+resize();
+addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- input
 const input = { keys: new Set(), pressed: new Set(), mx: 0, my: 0, fire: false };
@@ -77,6 +90,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   input.keys.add(e.code); input.pressed.add(e.code);
   if (e.code === 'KeyM') audio.toggleMute();
+  if (e.code === 'KeyP') { lines = (lines + 1) % LINES.length; resize(); }
 });
 addEventListener('keyup', (e) => input.keys.delete(e.code));
 addEventListener('mousemove', (e) => {
@@ -119,7 +133,7 @@ function begin() {
 function restart() {
   $('dead').classList.add('hidden'); $('crosshair').classList.remove('hidden');
   letGo();
-  player.reset(); enemies.reset(); salvage.clear();
+  player.reset(); enemies.reset(); salvage.clear(); fx.clearSplats();
   game.time = 0; game.hitstop = 0;
 }
 
@@ -145,46 +159,19 @@ function showDead() {
   shown = true;
   $('dead').classList.remove('hidden'); $('crosshair').classList.add('hidden');
   const s = Math.floor(game.time);
-  $('deadStats').textContent = `${enemies.kills} DESTROYED   ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  $('deadSub').textContent = 'Click to restart';
-}
-
-// If frames are slow (over about 19 ms), step the drawing resolution down and time
-// each step. At the bottom, keep the sharpest one that was about as fast as the best,
-// so nothing is blurred for no gain.
-let ratio = pr, total = 0, count = 0, settled = false;
-const tried = [];
-function setRatio(r) { ratio = r; renderer.setPixelRatio(r); composer.setPixelRatio(r); }
-function watchSpeed(ms) {
-  if (settled || ms > 200) return; // over 200 ms means the tab was hidden
-  count++;
-  if (count > 8) total += ms;      // skip the hiccup right after a change
-  if (count < 45) return;
-  const avg = total / (count - 8);
-  total = count = 0;
-  if (avg <= 19) return;
-  tried.push({ ratio, avg });
-  if (ratio > MIN_PIXEL_RATIO) { setRatio(Math.max(MIN_PIXEL_RATIO, ratio * 0.85)); return; }
-  const best = Math.min(...tried.map((t) => t.avg));
-  setRatio(tried.find((t) => t.avg < best * 1.1).ratio);
-  settled = true;
+  setText($('deadStats'), `${enemies.kills} DESTROYED   ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  setText($('deadSub'), 'Click to restart');
 }
 
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  if (state === 'play' && !document.hidden) watchSpeed(now - last);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (state === 'play' && !game.freeze && dt > 0) { if (dt > 1 / 45) { step(dt / 2); step(dt / 2); } else step(dt); }
   composer.render();
 }
-addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vm.resize(camera.aspect);
-});
-
 step(0.001);
-$('startText').textContent = 'CLICK TO BEGIN';
+setText($('startText'), 'CLICK TO BEGIN');
 requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------- for testing
@@ -192,7 +179,6 @@ window.game = Object.assign(game, {
   begin, restart, step,
   run(seconds, each) { for (let t = 0; t < seconds; t += 1 / 60) { if (each) each(); step(1 / 60); } },
   draw: () => composer.render(),
-  setRatio, tried,
 });
-Object.defineProperties(game, { state: { get: () => state }, ratio: { get: () => ratio } });
+Object.defineProperties(game, { state: { get: () => state } });
 if (TEST) begin();

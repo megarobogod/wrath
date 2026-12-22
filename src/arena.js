@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audio } from './audio.js';
+import { rand, blotches, pixelTexture } from './retro.js';
 
 // ---------- tuning ----------
 export const HALF = 28;        // the floor runs from -HALF to +HALF both ways (metres)
@@ -11,41 +12,48 @@ const DOOR_W = 4, DOOR_H = 4.2;
 const NICHE = 3.4;             // depth of the space behind each door
 const STEP = 0.35;             // how high a ledge you walk straight up
 
-// a repeatable random, so the megastructure looks the same every time
-let seed = 7;
-const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-
-function canvasTexture(size, draw, colour = true) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  draw(c.getContext('2d'), size);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  if (colour) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-function speckle(g, s, n, lo, hi, a) {
-  for (let i = 0; i < n; i++) {
-    const v = lo + rand() * (hi - lo) | 0;
-    g.fillStyle = `rgba(${v},${v + 3},${v + 7},${a})`;
-    const r = 1 + rand() * 5;
-    g.fillRect(rand() * s, rand() * s, r, r);
+// ---------------------------------------------------------------- textures
+// 128 pixels cover 4 metres. Colours are strong and grimy on purpose.
+const N = 128, RUST = [104, 66, 48], big = blotches(N, 5), fine = blotches(N, 17);
+const grit = () => (rand() - 0.5) * 0.16;
+const floorTex = () => pixelTexture(N, [92, 98, 116], (x, y) => {
+  const u = x % 64, v = y % 64;
+  if (u < 2 || v < 2) return 0.28;
+  if (u === 2 || v === 2) return 1.25;
+  if (u > 61 || v > 61) return 0.6;
+  if ((u === 7 || u === 57) && (v === 7 || v === 57)) return 0.3;
+  const tread = u > 11 && u < 53 && v > 11 && v < 53 && ((u + v) % 8 < 2) !== ((u - v + 64) % 8 < 2) && ((u >> 2) + (v >> 2)) % 2;
+  const b = 0.62 + big(x, y) * 0.35 + grit() + (tread ? 0.2 : 0);
+  return big(x, y) * 0.6 + fine(x, y) * 0.5 > 0.84 ? [b * 0.9, RUST] : b;
+});
+const drips = Array.from({ length: N }, () => (rand() < 0.3 ? rand() * 70 : 0));
+const wallTex = () => pixelTexture(N, [104, 104, 124], (x, y) => {
+  const u = x % 64, v = y % 128;
+  if (u < 2 || v < 3) return 0.25;
+  if (u === 2 || v === 3) return 1.2;
+  if (v > 60 && v < 68) return v === 61 ? 1.2 : v === 67 ? 0.3 : 0.75 + grit(); // a steel band
+  if (v > 76 && v < 118 && u > 9 && u < 57) { // a sunken vent with angled slats
+    if (u < 12 || v < 79) return 0.22; if (u > 54 || v > 115) return 1.15;
+    const r = v % 9; return r < 3 ? 0.18 : r === 3 ? 1.1 : 0.78 - r * 0.045 + grit() * 0.6;
   }
-}
-// concrete panels: one tile is 4 m across, with a seam and bolts
-const concrete = (base, tint, stains = 26) => canvasTexture(512, (g, s) => {
-  g.fillStyle = base; g.fillRect(0, 0, s, s);
-  speckle(g, s, 5000, tint - 25, tint + 25, 0.22);
-  for (let i = 0; i < stains; i++) { // water stains running down
-    const x = rand() * s, w = 3 + rand() * 18, h = 60 + rand() * 300;
-    const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(5,8,12,0.3)'); gr.addColorStop(1, 'rgba(5,8,12,0)');
-    g.fillStyle = gr; g.fillRect(x, 0, w, h);
-  }
-  g.strokeStyle = 'rgba(0,0,0,0.65)'; g.lineWidth = 5; g.strokeRect(0, 0, s, s);
-  g.strokeStyle = 'rgba(200,220,235,0.12)'; g.lineWidth = 2; g.strokeRect(5, 5, s - 10, s - 10);
-  g.fillStyle = 'rgba(0,0,0,0.6)';
-  for (const [x, y] of [[26, 26], [s - 26, 26], [26, s - 26], [s - 26, s - 26]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+  if ((u === 8 || u === 57) && (v === 10 || v === 54)) return 0.3;
+  const b = 0.62 + big(x, y) * 0.35 + grit();
+  if (v - 3 < drips[x]) return [b * 0.7, RUST];
+  return b;
+});
+const metalTex = () => pixelTexture(64, [96, 92, 108], (x, y) => {
+  if (x < 2 || y < 2) return 1.15;
+  if (x > 61 || y > 61) return 0.3;
+  if (x === 7 || x === 56 || y === 7 || y === 56) return 0.4;
+  if (y > 27 && y < 37) return (x + y) % 16 < 8 ? [1, [214, 142, 22]] : 0.22; // hazard stripe
+  return 0.66 + big(x * 2, y * 2) * 0.35 + grit();
+});
+const doorTex = () => pixelTexture(64, [150, 44, 34], (x, y) => {
+  if (x < 2 || x > 61 || y < 2 || y > 61) return 0.3;
+  if (x === 31 || x === 32) return 0.12;
+  if (y % 12 < 2) return 0.45; if (y % 12 === 2) return 1.3;
+  if (y > 50) return (x + y) % 16 < 8 ? [1, [214, 142, 22]] : 0.2;
+  return 0.7 + big(x * 2, y * 2) * 0.35 + grit();
 });
 
 // a box whose texture tiles by real size instead of stretching
@@ -65,11 +73,10 @@ export class Arena {
     this.scene = scene;
     this.boxes = [];
     this.doors = [];
+    const flat = (map) => new THREE.MeshLambertMaterial({ map });
     this.mat = {
-      floor: new THREE.MeshStandardMaterial({ map: concrete('#565d66', 90, 0), roughness: 0.75, metalness: 0.15 }),
-      wall: new THREE.MeshStandardMaterial({ map: concrete('#5a626b', 95), roughness: 0.9 }),
-      dark: new THREE.MeshStandardMaterial({ map: concrete('#4d5560', 80, 6), roughness: 0.6, metalness: 0.15 }),
-      strip: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.1, 2.5) }),
+      floor: flat(floorTex()), wall: flat(wallTex()), dark: flat(metalTex()), door: flat(doorTex()),
+      strip: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.5, 0.4) }),
     };
     this.buildFloor();
     this.buildWalls();
@@ -127,7 +134,8 @@ export class Arena {
       put(o, back + 0.3, 0, DOOR_W + 1.2, DOOR_H + 0.5, 0.6, this.mat.dark);
       put(o, HALF + T + NICHE / 2, DOOR_H, DOOR_W, 0.5, NICHE, this.mat.dark);
       // the door itself, its frame and its light
-      const panel = put(o, HALF + 0.55, 0, DOOR_W, DOOR_H, 0.35, this.mat.dark, 2);
+      const panel = put(o, HALF + 0.55, 0, DOOR_W, DOOR_H, 0.35, this.mat.door, 4.2);
+      panel.moves = true;
       put(o - DOOR_W / 2 - 0.25, HALF - 0.05, 0, 0.5, DOOR_H + 0.5, 0.3, this.mat.dark, 2);
       put(o + DOOR_W / 2 + 0.25, HALF - 0.05, 0, 0.5, DOOR_H + 0.5, 0.3, this.mat.dark, 2);
       put(o, HALF - 0.05, DOOR_H, DOOR_W + 1, 0.5, 0.3, this.mat.dark, 2);
@@ -136,7 +144,7 @@ export class Arena {
       const lp = at(o, HALF - 0.24);
       lamp.position.set(lp.x, DOOR_H + 0.25, lp.z);
       this.scene.add(lamp);
-      const light = new THREE.PointLight(0xff3018, 14, 14, 1.8);
+      const light = new THREE.PointLight(0xff3018, 40, 16, 1.6);
       const lq = at(o, HALF - 1);
       light.position.set(lq.x, DOOR_H + 0.1, lq.z);
       this.scene.add(light);
@@ -161,22 +169,20 @@ export class Arena {
       for (const y of [6, 20, 34]) this.block(x, y, z, 3.5, 0.6, 3.5, this.mat.dark, 2, false);
     }
     for (const [x, z, w, d] of [[0, -16, 7, 0.9], [0, 16, 7, 0.9], [-19, 1, 0.9, 7], [19, -1, 0.9, 7], [-4, -3, 3.5, 0.9], [5, 4, 0.9, 3.5], [-20, -19, 4, 0.9], [20, 19, 4, 0.9]]) {
-      this.block(x, 0, z, w, 1.05, d, this.mat.dark, 2);
+      this.block(x, 0, z, w, 1.05, d, this.mat.dark, 1.05);
     }
   }
 
   // The megastructure going up out of sight. Nothing here can be touched.
   buildShaft() {
-    const windows = canvasTexture(256, (g, s) => {
-      g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
-      for (let y = 8; y < s; y += 16) for (let x = 6; x < s; x += 12) {
-        if (rand() > 0.16) continue;
-        const v = 90 + rand() * 165;
-        g.fillStyle = rand() < 0.12 ? `rgb(${v},${v * 0.35},${v * 0.2})` : `rgb(${v * 0.7},${v * 0.9},${v})`;
-        g.fillRect(x, y, 5, 3);
-      }
+    // one window cell is 4 x 4 pixels; most are dark
+    const lit = Array.from({ length: 1024 }, () => (rand() < 0.13 ? (rand() < 0.3 ? 2 : 1) : 0));
+    const windows = pixelTexture(N, [255, 150, 60], (x, y) => {
+      const k = lit[(y >> 2) * 32 + (x >> 2)];
+      return !k || x % 4 > 1 || y % 4 > 1 ? 0 : k === 2 ? [1, [255, 40, 24]] : 0.9;
     });
-    const mat = new THREE.MeshStandardMaterial({ map: concrete('#3c434b', 62), roughness: 1, emissive: 0xffffff, emissiveMap: windows, emissiveIntensity: 1.1 });
+    const hull = pixelTexture(N, [104, 60, 70], (x, y) => (x % 32 < 1 || y % 16 < 1 ? 0.3 : y % 16 === 1 ? 1.1 : 0.5 + big(x, y) * 0.5 + grit()));
+    const mat = new THREE.MeshLambertMaterial({ map: hull, emissive: 0xffffff, emissiveMap: windows, emissiveIntensity: 1.5 });
     const parts = [];
     const add = (x, y, z, w, h, d) => { const g = tiledBox(w, h, d, 26); g.translate(x, y + h / 2, z); parts.push(g); };
     for (let ring = 0; ring < 3; ring++) {
@@ -194,19 +200,19 @@ export class Arena {
     }
     this.scene.add(new THREE.Mesh(mergeGeometries(parts), mat));
     // the far-off light he is climbing towards
-    const top = new THREE.Mesh(new THREE.CircleGeometry(70, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.9, 2.2), fog: false }));
+    const top = new THREE.Mesh(new THREE.CircleGeometry(70, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.5), fog: false }));
     top.position.y = 520; top.rotation.x = Math.PI / 2;
     this.scene.add(top);
   }
 
   buildLights() {
-    this.scene.background = new THREE.Color(0x0c1218);
-    this.scene.fog = new THREE.FogExp2(0x101820, 0.0046);
-    this.scene.add(new THREE.HemisphereLight(0xa8c0d4, 0x3a4048, 2.3));
-    const sun = new THREE.DirectionalLight(0xdcebf6, 2.6);
+    this.scene.background = new THREE.Color(0x4a0c0a);
+    this.scene.fog = new THREE.FogExp2(0x4a100c, 0.0062);
+    this.scene.add(new THREE.HemisphereLight(0xffc8b4, 0x4a4470, 2.0));
+    const sun = new THREE.DirectionalLight(0xffe6c8, 3.4);
     sun.position.set(14, 60, 9);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     const c = sun.shadow.camera;
     c.left = c.bottom = -36; c.right = c.top = 36; c.near = 5; c.far = 90;
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
@@ -285,7 +291,7 @@ export class Arena {
 
   // The nearest surface along a ray, or null. d must be a unit vector.
   raycast(o, d, max) {
-    let best = max, hit = null;
+    let best = max, hit = null;       // hit.box is null for the floor
     if (d.y < -1e-6 && o.y / -d.y < best) { best = o.y / -d.y; hit = { axis: 1, s: 1 }; }
     for (const k of this.boxes) {
       if (!k.on) continue;
@@ -299,10 +305,10 @@ export class Arena {
         if (t0 > t1) break;
       }
       if (t0 > t1 || axis < 0) continue;
-      best = t0; hit = { axis, s: -Math.sign(axis === 0 ? d.x : axis === 1 ? d.y : d.z) };
+      best = t0; hit = { box: k, axis, s: -Math.sign(axis === 0 ? d.x : axis === 1 ? d.y : d.z) };
     }
     if (!hit) return null;
-    return { dist: best, normal: new THREE.Vector3(hit.axis === 0 ? hit.s : 0, hit.axis === 1 ? hit.s : 0, hit.axis === 2 ? hit.s : 0) };
+    return { dist: best, box: hit.box || null, normal: new THREE.Vector3(hit.axis === 0 ? hit.s : 0, hit.axis === 1 ? hit.s : 0, hit.axis === 2 ? hit.s : 0) };
   }
   canSee(a, b) {
     const d = b.clone().sub(a), len = d.length();
