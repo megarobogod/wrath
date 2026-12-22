@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WRATH</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hurt"></div>
+  <div id="heal"></div>
+
+  <div id="hud" class="hidden">
+    <div id="hurtdir"><i></i></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="hitmarker"><b></b><b></b><b></b><b></b></div>
+    <div id="hostiles"><span>HOSTILES</span><strong id="hostileNum">0</strong></div>
+    <div id="vitals">
+      <span class="label">INTEGRITY</span>
+      <div id="hpNum">100</div>
+      <div class="bar"><div id="hpFill"></div></div>
+    </div>
+    <div id="weapon">
+      <span class="label" id="shellLabel">SHELLS</span>
+      <div id="shells"></div>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <h1>WRATH</h1>
+    <table>
+      <tr><td>W A S D</td><td>Move</td></tr>
+      <tr><td>Shift</td><td>Sprint</td></tr>
+      <tr><td>C</td><td>Slide (hold)</td></tr>
+      <tr><td>Space</td><td>Jump</td></tr>
+      <tr><td>Right click / F</td><td>Fist. Speed adds damage</td></tr>
+      <tr><td>Left click</td><td>Shotgun</td></tr>
+      <tr><td>R</td><td>Reload</td></tr>
+      <tr><td>M</td><td>Mute</td></tr>
+    </table>
+    <div id="startText">LOADING</div>
+  </div>
+  <div id="pause" class="hidden"><h2>PAUSED</h2><p>Click to resume</p></div>
+  <div id="dead" class="hidden"><h2>OFFLINE</h2><p id="deadStats"></p><p id="deadSub"></p></div>
+
+  <script>
+    // Three.js comes through serve.mjs on your own computer (it keeps a copy),
+    // and straight from the CDN on the web.
+    (function () {
+      var local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      var base = local ? '/__lib/' : 'https://unpkg.com/';
+      var map = document.createElement('script');
+      map.type = 'importmap';
+      map.textContent = JSON.stringify({ imports: {
+        'three': base + 'three@0.160.0/build/three.module.js',
+        'three/addons/': base + 'three@0.160.0/examples/jsm/',
+      } });
+      document.head.appendChild(map);
+    })();
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
