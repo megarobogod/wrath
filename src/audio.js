@@ -99,6 +99,11 @@ export const audio = {
   thud(pos) { tone('sine', 90, 40, 0.8, 0.001, 0.15, { pos }); hiss(0.4, 0.001, 0.1, 'bandpass', 600, 2, { pos }); },
   door(pos) { hiss(0.5, 0.05, 0.6, 'bandpass', 420, 2, { pos }); tone('sawtooth', 60, 85, 0.25, 0.05, 0.5, { pos }); tone('sine', 70, 35, 0.7, 0.002, 0.2, { pos, when: 0.55 }); },
   gunDrop(pos) { for (const w of [0.3, 0.42, 0.5]) hiss(0.35, 0.001, 0.05, 'bandpass', 2100, 5, { pos, when: w }); },
+  // ---- drones: clean, electronic, no voice at all
+  droneHum(pos, k) { tone('triangle', 150 + k * 50, 155 + k * 50, 0.09, 0.08, 0.2, { pos }); },
+  droneLock(pos) { for (let i = 0; i < 6; i++) tone('square', 1100 + i * 90, 1100 + i * 90, 0.07, 0.002, 0.04, { pos, when: i * 0.1 }); },
+  droneShot(pos) { tone('sawtooth', 1700, 90, 0.4, 0.001, 0.22, { pos, dirty: true }); hiss(0.4, 0.001, 0.12, 'highpass', 1800, 1, { pos }); },
+  droneBoom(pos) { hiss(1, 0.001, 0.5, 'lowpass', 2600, 0.7, { pos, to: 200 }); tone('sine', 160, 30, 0.9, 0.001, 0.35, { pos, dirty: true }); tone('square', 1400, 120, 0.12, 0.001, 0.4, { pos }); },
   // A person's cry coming through a broken voice box.
   scream(pos, pitch = 1) {
     if (!ctx) return;

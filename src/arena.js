@@ -315,9 +315,10 @@ export class Arena {
     return !this.raycast(a, d.divideScalar(len || 1), len);
   }
   // Can something of radius r walk this far this way along the floor?
-  clear(x, z, dx, dz, dist, r) {
+  // `feet` is how high it is off the ground: anything lower can be flown over.
+  clear(x, z, dx, dz, dist, r, feet = 0) {
     for (const k of this.boxes) {
-      if (!k.on || k.y0 > 1.8 || k.y1 < STEP) continue;
+      if (!k.on || k.y0 > feet + 1.8 || k.y1 < feet + STEP) continue;
       let t0 = 0, t1 = dist, miss = false;
       for (const [p, v, lo, hi] of [[x, dx, k.x0 - r, k.x1 + r], [z, dz, k.z0 - r, k.z1 + r]]) {
         if (Math.abs(v) < 1e-8) { if (p <= lo || p >= hi) { miss = true; break; } continue; }

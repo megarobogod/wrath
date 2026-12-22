@@ -1,8 +1,10 @@
-// The cyborgs. Each one carries its own fear, and fear decides what it does:
+// The cyborgs and the drones. A cyborg feels nothing until it has watched another
+// cyborg die. After that it carries its own fear, and fear decides what it does:
 //   hold     calm: keeps its distance and shoots
 //   waver    backing away, shaking, shooting badly
 //   panic    drops the gun and runs for a door
 //   cornered at a shut door: hammers on it, then turns round and cowers
+// Drones are run by the AI and are never afraid.
 import * as THREE from 'three';
 import { audio } from './audio.js';
 import { SALVAGE } from './salvage.js';
@@ -16,16 +18,25 @@ export const CYBORG = {
   walk: 4.4, back: 3.6, flee: 9.2,     // he sprints at 14, so they never get away
   range: [13, 23],                     // how far away they like to stand
 };
-export const FEAR = {
-  near: 14, nearRate: 3.2,             // fear per second when he's close (most at zero metres)
+export const FEAR = {                  // none of this applies until it has SEEN a cyborg die
+  sight: 32,                           // how far away it can see that happen
+  seeFistKill: 0.5, seeGunKill: 0.3,   // fear from each death it sees
+  near: 9, nearRate: 0.5,              // then: fear per second when he's close (most at zero metres)
+  hurt: 0.2,
+  alone: 0.5,                          // it's the last cyborg left
   far: 16, calmRate: 0.13,             // fear lost per second when he's further than `far`
-  seeFistKill: 0.55, seeGunKill: 0.32, // fear from watching one of them die
-  hurt: 0.45,
-  alone: 0.5,                          // everyone else is dead
-  waver: 0.35, panic: 0.72, rally: 0.3,
+  waver: 0.5, panic: 0.95, rally: 0.4,
+  deathsToPanic: 2,                    // before it has seen this many, it can be shaken but won't run
 };
 export const GUN = { gap: [1.5, 3.2], tell: 0.45, burst: 3, burstGap: 0.12, speed: 36, damage: 8, spread: 0.022, attackers: 3 };
-const WAVES = [4, 5, 6, 7, 8, 9, 10];
+export const DRONE = {
+  hp: 50, radius: 0.45, height: 0.8,
+  speed: 9, orbit: [8, 14], hover: [2.7, 3.7],  // metres from him, metres up
+  gap: [1.6, 3], tell: 0.75, lock: 0.22,        // the beam follows him, then locks for the last moment
+  shotSpeed: 60, damage: 14,
+  fistParts: 3, shotgunParts: 1,
+};
+const WAVES = [[3, 1], [4, 1], [4, 2], [5, 2], [6, 3], [6, 4], [7, 4]]; // [cyborgs, drones]
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -119,6 +130,7 @@ class Cyborg {
     this.fireT = rand(1, 2.5); this.tell = 0; this.burst = 0;
     this.stagger = 0; this.startle = 0; this.screamT = 0; this.crouch = 0; this.lean = 0;
     this.armed = true; this.alive = true; this.flash = 0;
+    this.seen = 0;                       // how many of its own it has watched die
   }
   get pos() { return this.body.pos; }
   get eye() { return new THREE.Vector3(this.pos.x, this.pos.y + 1.6 - this.crouch * 0.5, this.pos.z); }
@@ -135,7 +147,7 @@ class Cyborg {
     }
     return best;
   }
-  scare(amount) { this.fear = clamp(this.fear + amount * (1.35 - this.nerve * 0.7), 0, 1.3); }
+  scare(amount) { if (this.seen) this.fear = clamp(this.fear + amount * (1.35 - this.nerve * 0.7), 0, this.seen < FEAR.deathsToPanic ? FEAR.panic - 0.05 : 1.3); }
 
   damage(n, kind, dir, game) {
     if (!this.alive) return false;
@@ -164,7 +176,7 @@ class Cyborg {
       }
     }
     for (const e of game.enemies.list) { // don't stand inside each other
-      if (e === this) continue;
+      if (e === this || e.flies) continue;
       const ex = this.pos.x - e.pos.x, ez = this.pos.z - e.pos.z, k = Math.hypot(ex, ez);
       if (k < 1.1 && k > 0.001) { wx += ex / k * (1.1 - k) * 8; wz += ez / k * (1.1 - k) * 8; }
     }
@@ -198,7 +210,7 @@ class Cyborg {
     // ---- fear
     if (!p.dead) {
       if (dist < FEAR.near) this.scare((1 - dist / FEAR.near) * FEAR.nearRate * dt * (p.speed > 12 ? 1.4 : 1));
-      else if (dist > FEAR.far) this.fear = Math.max(game.enemies.list.length === 1 ? FEAR.alone : 0, this.fear - FEAR.calmRate * dt);
+      else if (dist > FEAR.far) this.fear = Math.max(this.seen && game.enemies.cyborgs.length === 1 ? FEAR.alone : 0, this.fear - FEAR.calmRate * dt);
     } else this.fear = Math.max(0, this.fear - 0.3 * dt);
     const s = this.state;
     if (s !== 'enter') {
@@ -217,8 +229,12 @@ class Cyborg {
       wantYaw = Math.atan2(-this.body.vel.x, -this.body.vel.z);
       if (d < 0.8 || this.t > 3) { this.goal = null; this.setState('hold'); }
     } else if (this.state === 'hold') {
-      if (!this.goal || this.t > this.moveFor || dist < CYBORG.range[0] - 3) this.pickSpot(pp, game);
-      this.steer(this.goal.x, this.goal.z, this.tell > 0 || this.burst ? CYBORG.walk * 0.3 : CYBORG.walk, dt, game);
+      if (dist < CYBORG.range[0] - 4) { // too close: give ground, still shooting
+        this.steer(this.pos.x - dx / dist * 4, this.pos.z - dz / dist * 4, CYBORG.back, dt, game); this.goal = null;
+      } else {
+        if (!this.goal || this.t > this.moveFor) this.pickSpot(pp, game);
+        this.steer(this.goal.x, this.goal.z, this.tell > 0 || this.burst ? CYBORG.walk * 0.3 : CYBORG.walk, dt, game);
+      }
       this.shoot(dt, game, dist, 1);
     } else if (this.state === 'waver') {
       this.steer(this.pos.x - dx / dist * 4, this.pos.z - dz / dist * 4, CYBORG.back, dt, game);
@@ -292,7 +308,7 @@ class Cyborg {
       this.tell -= dt;
       if (this.tell <= 0) { this.burst = GUN.burst; this.burstT = 0; }
     } else if ((this.fireT -= dt) <= 0) {
-      const busy = game.enemies.list.filter((e) => e.tell > 0 || e.burst > 0).length;
+      const busy = game.enemies.cyborgs.filter((e) => e.tell > 0 || e.burst > 0).length;
       if (busy < GUN.attackers && game.arena.canSee(this.eye, p.eyePos)) { this.tell = GUN.tell; audio.aim(this.pos); } else this.fireT = 0.3;
     }
   }
@@ -343,6 +359,123 @@ class Cyborg {
   }
 }
 
+// ---------------------------------------------------------------- the drone
+// Circles overhead, marks him with a beam, then fires down it. pos is 0.4 m
+// under its middle, so the same punch, shot and crash code works on it.
+const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.3, 0.1), transparent: true, opacity: 0.75, depthWrite: false });
+function buildDrone() {
+  const r = { root: new THREE.Group(), optic: new THREE.MeshBasicMaterial() };
+  const b = r.hull = group(r.root, 0, 0.4, 0);
+  box(b, MAT.frame, 0.5, 0.34, 0.56, 0, 0, 0.04, 0.75, 1, 6);
+  box(b, MAT.armour, 0.58, 0.18, 0.66, 0, 0.16, 0.05, 0.6, 1, 6);
+  box(b, MAT.armour, 0.42, 0.16, 0.44, 0, -0.19, 0.04, 1, 0.45, 6);
+  box(b, MAT.mark, 0.1, 0.05, 0.5, 0, 0.26, 0.05, 0.8, 1);
+  box(b, r.optic, 0.24, 0.24, 0.1, 0, 0, -0.27, 0.8, 0.8, 6).castShadow = false;
+  r.gun = group(b, 0, -0.27, -0.1);
+  box(r.gun, MAT.frame, 0.07, 0.07, 0.5, 0, 0, -0.14);
+  r.fins = [-1, 1].map((s) => { // engine pods that tilt as it moves
+    const f = group(b, s * 0.42, 0.02, 0.05);
+    box(f, MAT.frame, 0.3, 0.05, 0.12, -s * 0.1, 0, 0);
+    box(f, MAT.armour, 0.2, 0.34, 0.3, s * 0.06, 0, 0, 0.8, 1, 6);
+    box(f, r.optic, 0.12, 0.03, 0.18, s * 0.06, -0.18, 0).castShadow = false;
+    box(f, MAT.armour, 0.05, 0.3, 0.34, s * 0.19, 0.14, 0.06, 0.4, 1);
+    return f;
+  });
+  return r;
+}
+class Drone {
+  constructor(game, door, slot) {
+    this.r = buildDrone(); this.flies = true;
+    game.scene.add(this.r.root);
+    this.beam = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 1), beamMat); this.beam.visible = false; game.scene.add(this.beam);
+    this.body = { pos: new THREE.Vector3(door.inside.x + door.s.x * slot, 2.1, door.inside.z + door.s.z * slot), vel: new THREE.Vector3(), radius: DRONE.radius, height: DRONE.height };
+    this.goal = new THREE.Vector3(door.front.x + door.n.x * 7, 3, door.front.z + door.n.z * 7);
+    this.moveFor = 1.6; this.t = 0; this.entering = true;
+    this.yaw = Math.atan2(-door.n.x, -door.n.z); this.side = Math.random() < 0.5 ? 1 : -1;
+    this.hp = DRONE.hp; this.alive = true; this.time = Math.random() * 10; this.flash = 0;
+    this.fireT = rand(1.5, 3); this.tell = 0; this.stagger = 0; this.aim = new THREE.Vector3(0, 0, -1);
+  }
+  get pos() { return this.body.pos; }
+  get eye() { return new THREE.Vector3(this.pos.x, this.pos.y + 0.4, this.pos.z); }
+  hitTest(o, d, max) {
+    const c = this.eye.sub(o), t = c.dot(d), q = c.lengthSq() - t * t, r = 0.5;
+    if (t < 0 || q > r * r) return null;
+    const dist = Math.max(0, t - Math.sqrt(r * r - q));
+    return dist < max ? { dist, head: false } : null;
+  }
+  damage(n, kind, dir, game) {
+    if (!this.alive) return false;
+    this.hp -= n; this.flash = 0.1;
+    if (this.hp <= 0) { this.beam.visible = false; game.enemies.kill(this, kind, dir); return true; }
+    this.body.vel.addScaledVector(dir, 8); this.stagger = 0.35; this.tell = 0; this.fireT = Math.max(this.fireT, 0.8);
+    return false;
+  }
+  update(dt, game) {
+    const p = game.player, pp = p.body.pos, v = this.body.vel;
+    this.t += dt; this.time += dt; this.flash -= dt; this.stagger -= dt;
+    // ---- fly: keep circling him, always at a new height
+    if (this.t > this.moveFor || (!this.entering && this.goal.distanceTo(this.pos) < 1)) {
+      this.entering = false; this.t = 0; this.moveFor = rand(1, 2.2);
+      if (Math.random() < 0.25) this.side *= -1;
+      const a = Math.atan2(this.pos.x - pp.x, this.pos.z - pp.z) + this.side * rand(0.5, 1.2), r = rand(...DRONE.orbit);
+      this.goal.set(clamp(pp.x + Math.sin(a) * r, -HALF + 2, HALF - 2), rand(...DRONE.hover) - 0.4, clamp(pp.z + Math.cos(a) * r, -HALF + 2, HALF - 2));
+    }
+    const gx = this.goal.x - this.pos.x, gz = this.goal.z - this.pos.z, d = Math.hypot(gx, gz);
+    let wx = 0, wz = 0; const speed = this.stagger > 0 ? 0 : this.tell > 0 ? DRONE.speed * 0.25 : DRONE.speed;
+    if (d > 0.4) {
+      const a = Math.atan2(gx, gz);
+      for (const o of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2]) {
+        const x = Math.sin(a + o * this.side), z = Math.cos(a + o * this.side);
+        if (!game.arena.clear(this.pos.x, this.pos.z, x, z, Math.min(d, 3), 0.42, this.pos.y)) continue;
+        wx = x * speed; wz = z * speed; break;
+      }
+    }
+    for (const e of game.enemies.list) {
+      if (e === this || !e.flies) continue;
+      const ex = this.pos.x - e.pos.x, ez = this.pos.z - e.pos.z, k = Math.hypot(ex, ez);
+      if (k < 2 && k > 0.001) { wx += ex / k * (2 - k) * 5; wz += ez / k * (2 - k) * 5; }
+    }
+    const k = 1 - Math.exp(-dt * 3.5), wy = clamp((this.goal.y + Math.sin(this.time * 2.3) * 0.15 - this.pos.y) * 3, -5, 5);
+    v.x += (wx - v.x) * k; v.z += (wz - v.z) * k; v.y += (wy - v.y) * k * 1.5;
+    game.arena.moveBody(this.body, dt, 0);
+
+    // ---- mark him with the beam, lock it, fire down it
+    const eye = this.eye, to = p.chest.sub(eye).normalize();
+    if (p.dead) this.tell = 0;
+    else if (this.tell > 0) {
+      this.tell -= dt;
+      if (this.tell > DRONE.lock) this.aim.copy(to);
+      if (this.tell <= 0) {
+        game.enemies.bolts.fire(eye.clone().addScaledVector(this.aim, 0.5), this.aim, DRONE.shotSpeed, DRONE.damage);
+        audio.droneShot(this.pos); v.addScaledVector(this.aim, -5); this.fireT = rand(...DRONE.gap);
+      }
+    } else if (this.stagger <= 0 && !this.entering && (this.fireT -= dt) <= 0) {
+      if (game.arena.canSee(eye, p.eyePos)) { this.tell = DRONE.tell; this.aim.copy(to); audio.droneLock(this.pos); } else this.fireT = 0.3;
+    }
+    const hot = this.tell > 0, locked = hot && this.tell <= DRONE.lock;
+    this.beam.visible = hot;
+    if (hot) {
+      const wall = game.arena.raycast(eye, this.aim, 80), len = wall ? wall.dist : 80, w = locked ? 1.5 : 0.7;
+      this.beam.position.copy(eye).addScaledVector(this.aim, len / 2); this.beam.scale.set(w, w, len);
+      this.beam.lookAt(eye.x + this.aim.x * 99, eye.y + this.aim.y * 99, eye.z + this.aim.z * 99);
+    }
+
+    // ---- pose: always staring at him, leaning into its movement
+    const r = this.r, face = hot ? this.aim : to;
+    this.yaw += angleTo(this.yaw, Math.atan2(-face.x, -face.z)) * (1 - Math.exp(-dt * 12));
+    const fwd = -(v.x * Math.sin(this.yaw) + v.z * Math.cos(this.yaw)), side = v.x * Math.cos(this.yaw) - v.z * Math.sin(this.yaw);
+    r.root.position.copy(this.pos); r.root.rotation.y = this.yaw;
+    r.hull.rotation.set(Math.asin(clamp(face.y, -1, 1)) * 0.9, 0, -side * 0.045 + (this.stagger > 0 ? Math.sin(this.time * 50) * 0.35 : 0));
+    for (const f of r.fins) f.rotation.x = -fwd * 0.07;
+    if (this.flash > 0) r.optic.color.setRGB(6, 6, 6);
+    else if (locked) r.optic.color.setRGB(9, 7, 3);
+    else if (hot) r.optic.color.setRGB(6, 1.2, 0.3);
+    else r.optic.color.setRGB(3, 0.35, 0.12);
+    this.humT = (this.humT || 0) - dt;
+    if (this.humT <= 0) { this.humT = 0.22; audio.droneHum(this.pos, Math.hypot(v.x, v.z) / DRONE.speed); }
+  }
+}
+
 // ---------------------------------------------------------------- their shots
 class Bolts {
   constructor(scene) {
@@ -352,17 +485,17 @@ class Bolts {
     scene.add(this.mesh);
     this.o = new THREE.Object3D();
   }
-  fire(p, d) { if (this.list.length < this.max) this.list.push({ p: p.clone(), d: d.clone(), t: 0 }); }
+  fire(p, d, speed = GUN.speed, damage = GUN.damage) { if (this.list.length < this.max) this.list.push({ p: p.clone(), d: d.clone(), t: 0, speed, damage }); }
   update(dt, game) {
     const pl = game.player, b = pl.body;
     this.list = this.list.filter((s) => {
-      const step = GUN.speed * dt;
+      const step = s.speed * dt;
       const wall = game.arena.raycast(s.p, s.d, step);
       // closest point of this step to him, as an upright cylinder (so sliding ducks shots)
       const t = clamp(((b.pos.x - s.p.x) * s.d.x + (b.pos.z - s.p.z) * s.d.z), 0, wall ? wall.dist : step);
       const x = s.p.x + s.d.x * t, y = s.p.y + s.d.y * t, z = s.p.z + s.d.z * t;
       if (!pl.dead && Math.hypot(x - b.pos.x, z - b.pos.z) < b.radius + 0.05 && y > b.pos.y && y < b.pos.y + b.height) {
-        pl.hurt(GUN.damage, s.d, game); return false;
+        pl.hurt(s.damage, s.d, game); return false;
       }
       if (wall) {
         const at = s.p.clone().addScaledVector(s.d, wall.dist);
@@ -385,31 +518,34 @@ export class Enemies {
     this.list = []; this.corpses = []; this.bolts.list = [];
     this.wave = 0; this.waveT = 1.5; this.kills = 0;
   }
-  remove(e) { this.scene.remove(e.r.root); e.r.optic.dispose(); }
+  get cyborgs() { return this.list.filter((e) => !e.flies); }
+  remove(e) { this.scene.remove(e.r.root); e.r.optic.dispose(); if (e.beam) { this.scene.remove(e.beam); e.beam.geometry.dispose(); } }
   spawnWave(game) {
-    const n = WAVES[Math.min(this.wave, WAVES.length - 1)];
+    const [men, drones] = WAVES[Math.min(this.wave, WAVES.length - 1)];
     this.wave++;
     // they come through the doors furthest from him
     const p = game.player.body.pos;
-    const doors = [...game.arena.doors].sort((a, b) => Math.hypot(b.front.x - p.x, b.front.z - p.z) - Math.hypot(a.front.x - p.x, a.front.z - p.z)).slice(0, n > 6 ? 3 : 2);
-    for (let i = 0; i < n; i++) {
+    const doors = [...game.arena.doors].sort((a, b) => Math.hypot(b.front.x - p.x, b.front.z - p.z) - Math.hypot(a.front.x - p.x, a.front.z - p.z)).slice(0, men > 5 ? 3 : 2);
+    for (let i = 0; i < men; i++) {
       const slot = Math.floor(i / doors.length), side = [0, -1.1, 1.1, -0.5][slot % 4];
       this.list.push(new Cyborg(game, doors[i % doors.length], side));
     }
+    for (let i = 0; i < drones; i++) this.list.push(new Drone(game, doors[i % doors.length], [-0.8, 0.8][Math.floor(i / doors.length) % 2]));
     doors.forEach((d) => game.arena.openDoor(d));
   }
   kill(e, kind, dir) {
     const game = this.game;
     e.alive = false; this.kills++;
     this.list.splice(this.list.indexOf(e), 1);
-    // everyone who saw it is now more afraid
-    for (const o of this.list) {
+    // every cyborg with a clear view of another one dying is now afraid. Nobody mourns a drone.
+    if (!e.flies) for (const o of this.cyborgs) {
       const d = o.pos.distanceTo(e.pos);
-      if (d > 32 || (d > 8 && !game.arena.canSee(o.eye, e.eye))) continue;
+      if (d > FEAR.sight || !game.arena.canSee(o.eye, e.eye)) continue;
+      o.seen++;
       o.scare((kind === 'fist' ? FEAR.seeFistKill : FEAR.seeGunKill) * (1 - d / 48));
       o.startle = rand(0.15, 0.4); o.tell = o.burst = 0; o.fireT = Math.max(o.fireT, 0.6);
     }
-    if (this.list.length === 1) this.list[0].scare(FEAR.alone);
+    if (!e.flies && this.cyborgs.length === 1) this.cyborgs[0].scare(FEAR.alone);
     if (kind === 'fist') {
       // the body stays whole and flies until it meets something
       e.body.vel.set(dir.x * 27, 5 + Math.max(0, dir.y) * 8, dir.z * 27);
@@ -418,7 +554,7 @@ export class Enemies {
       this.corpses.push(e);
     } else {
       this.breakUp(e, dir, 9);
-      game.salvage.drop(new THREE.Vector3(e.pos.x, 1, e.pos.z), dir, SALVAGE.shotgunParts);
+      game.salvage.drop(new THREE.Vector3(e.pos.x, e.pos.y + (e.flies ? 0.4 : 1), e.pos.z), dir, e.flies ? DRONE.shotgunParts : SALVAGE.shotgunParts);
       this.remove(e);
     }
     if (!this.list.length) this.waveT = 3;
@@ -435,6 +571,11 @@ export class Enemies {
       fx.chunk(p, v, ...g, m.material.color);
     });
     p.set(e.pos.x, e.pos.y + 1.1, e.pos.z);
+    if (e.flies) { // all machine: fire and scrap, no blood
+      p.y = e.pos.y + 0.4;
+      fx.sparks(p, dir, 60, 11, COL.spark, 0.07); fx.puff(p, 16, 0.5); fx.ring(p, dir, 1.6);
+      audio.droneBoom(e.pos); return;
+    }
     for (let i = 0; i < 9; i++) { // the part of it that was still a person
       v.set(dir.x * force * rand(0, 0.8) + rand(-4, 4), rand(2, 8), dir.z * force * rand(0, 0.8) + rand(-4, 4));
       const w = rand(0.07, 0.17); fx.chunk(p, v, w, w * rand(0.6, 1), w, MAT.meat.color);
@@ -450,7 +591,7 @@ export class Enemies {
     r.position.copy(e.pos); r.position.y += 0.3;
     r.rotation.y = Math.atan2(e.dir.x, e.dir.z); // facing where the hit came from
     r.rotation.x = Math.min(1.5, e.t * e.spin);
-    if (Math.random() < dt * 60) { const q = new THREE.Vector3(e.pos.x, e.pos.y + 0.8, e.pos.z); game.fx.blood(q, e.dir, 3, 2); if (Math.random() < 0.35) game.fx.splatter(q, new THREE.Vector3(0, -1, 0), 1, 0.7); }
+    if (Math.random() < dt * 60) { const q = new THREE.Vector3(e.pos.x, e.pos.y + 0.8, e.pos.z); if (e.flies) game.fx.sparks(q, e.dir, 4, 3); else game.fx.blood(q, e.dir, 3, 2); if (!e.flies && Math.random() < 0.35) game.fx.splatter(q, new THREE.Vector3(0, -1, 0), 1, 0.7); }
     // bowls over anyone in the way
     for (const o of [...this.list]) {
       if (e.hitSet.has(o) || Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) > 1.2 || Math.abs(o.pos.y - e.pos.y) > 1.6) continue;
@@ -463,7 +604,7 @@ export class Enemies {
     if (wall) { game.player.shake = Math.max(game.player.shake, 0.35); audio.thud(e.pos); game.fx.puff(new THREE.Vector3(e.pos.x, 1.2, e.pos.z), 10, 0.7); }
     const d = wall ? new THREE.Vector3(e.body.hit.nx, 0, e.body.hit.nz) : e.dir;
     this.breakUp(e, d, 4);
-    game.salvage.drop(new THREE.Vector3(e.pos.x + (wall ? d.x * 0.4 : 0), e.pos.y + 1, e.pos.z + (wall ? d.z * 0.4 : 0)), d, SALVAGE.fistParts);
+    game.salvage.drop(new THREE.Vector3(e.pos.x + (wall ? d.x * 0.4 : 0), e.pos.y + 1, e.pos.z + (wall ? d.z * 0.4 : 0)), d, e.flies ? DRONE.fistParts : SALVAGE.fistParts);
     this.remove(e);
     return false;
   }

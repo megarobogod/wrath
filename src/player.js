@@ -95,10 +95,13 @@ export class Player {
       const t = this.target;
       if (t && t.alive) {
         const dx = t.pos.x - b.pos.x, dz = t.pos.z - b.pos.z, d = Math.hypot(dx, dz) || 1;
+        // drones: leap up at them
+        const up = t.flies ? t.pos.y - 0.7 - b.pos.y : 0;
+        if (t.flies) v.y = clamp(up * 14, -10, 16);
         if (d > 1.5) { const s = Math.max(sp, FIST.lungeSpeed); v.x = dx / d * s; v.z = dz / d * s; }
-        else { v.x *= 0.5; v.z *= 0.5; this.lungeT = 0; }
+        else { v.x *= 0.5; v.z *= 0.5; if (Math.abs(up) < 0.8) this.lungeT = 0; }
       } else this.lungeT = 0;
-      if (this.lungeT <= 0) { const s = Math.hypot(v.x, v.z), c = Math.max(MOVE.sprint, this.preLunge); if (s > c) { v.x *= c / s; v.z *= c / s; } }
+      if (this.lungeT <= 0) { v.y = Math.min(v.y, 3); const s = Math.hypot(v.x, v.z), c = Math.max(MOVE.sprint, this.preLunge); if (s > c) { v.x *= c / s; v.z *= c / s; } }
     } else if (this.sliding) {
       if (moving) { v.x += wx * sp * MOVE.slideSteer * dt; v.z += wz * sp * MOVE.slideSteer * dt; }
       const now = Math.hypot(v.x, v.z) || 1, to = Math.max(0, sp - (b.onGround ? MOVE.slideDrag * dt : 0));
@@ -137,7 +140,7 @@ export class Player {
     let best = null, score = 1e9;
     for (const e of game.enemies.list) {
       const dx = e.pos.x - eye.x, dz = e.pos.z - eye.z, d = Math.hypot(dx, dz);
-      if (d > range || Math.abs(e.pos.y - this.body.pos.y) > 2) continue;
+      if (d > range || Math.abs(e.pos.y - this.body.pos.y) > (e.flies ? 3.8 : 2)) continue;
       const dot = d < 0.8 ? 1 : (dx * a.x + dz * a.z) / (d * al);
       if (dot < cone || d + (1 - dot) * 12 > score || !game.arena.canSee(eye, e.eye)) continue;
       best = e; score = d + (1 - dot) * 12;
@@ -175,8 +178,8 @@ export class Player {
     const aim = this.aim; let killed = false;
     for (const e of hits) {
       const dir = new THREE.Vector3(aim.x, Math.max(0, aim.y), aim.z).normalize();
-      const at = new THREE.Vector3(e.pos.x, e.pos.y + 1.25, e.pos.z).addScaledVector(dir, -0.3);
-      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); game.fx.blood(at, dir, 30, 8); game.fx.splatter(at, dir, 5, 0.9);
+      const at = new THREE.Vector3(e.pos.x, e.pos.y + (e.flies ? 0.4 : 1.25), e.pos.z).addScaledVector(dir, -0.3);
+      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); if (!e.flies) { game.fx.blood(at, dir, 30, 8); game.fx.splatter(at, dir, 5, 0.9); }
       if (e.damage(this.power, 'fist', dir, game)) killed = true;
     }
     game.hitstop = killed ? FIST.killstop : FIST.hitstop;
@@ -219,7 +222,7 @@ export class Player {
       if (hit) {
         const fall = clamp(1 - (dist - w.falloff[0]) / (w.falloff[1] - w.falloff[0]) * 0.8, 0.2, 1);
         dealt.set(hit, (dealt.get(hit) || 0) + w.damage * fall * (head ? w.head : 1));
-        game.fx.sparks(at, d.clone().negate(), 3, 4); game.fx.blood(at, d, 5); if (Math.random() < 0.4) game.fx.splatter(at, d, 1, 0.8);
+        game.fx.sparks(at, d.clone().negate(), 3, 4); if (hit.flies) continue; game.fx.blood(at, d, 5); if (Math.random() < 0.4) game.fx.splatter(at, d, 1, 0.8);
       } else if (wall) { game.fx.sparks(at, wall.normal, 3, 3); game.fx.puff(at, 1, 0.22); }
     }
     let killed = false;
