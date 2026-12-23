@@ -1,6 +1,8 @@
 // Every sound is made here with Web Audio: no sound files.
+import { synth, VOICE } from './voice.js';
+
 let ctx = null, master = null, noiseBuf = null, crunch = null;
-let muted = false;
+let muted = false, talking = null;
 const VOLUME = 0.7;
 const ear = { x: 0, z: 0, yaw: 0 };   // where the player is, for distance and left/right
 
@@ -61,7 +63,7 @@ export const audio = {
     n.buffer = noiseBuf; n.loop = true; g.gain.value = 0.07; lfo.frequency.value = 0.06; lg.gain.value = 120;
     lfo.connect(lg).connect(f.frequency); n.connect(f).connect(g).connect(master); n.start(); lfo.start();
   },
-  toggleMute() { muted = !muted; if (muted && window.speechSynthesis) speechSynthesis.cancel(); if (master) master.gain.value = muted ? 0 : VOLUME; },
+  toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : VOLUME; },
   listen(pos, yaw) { ear.x = pos.x; ear.z = pos.z; ear.yaw = yaw; },
 
   // ---- him. Heavy, mechanical.
@@ -99,16 +101,20 @@ export const audio = {
   thud(pos) { tone('sine', 90, 40, 0.8, 0.001, 0.15, { pos }); hiss(0.4, 0.001, 0.1, 'bandpass', 600, 2, { pos }); },
   door(pos) { hiss(0.5, 0.05, 0.6, 'bandpass', 420, 2, { pos }); tone('sawtooth', 60, 85, 0.25, 0.05, 0.5, { pos }); tone('sine', 70, 35, 0.7, 0.002, 0.2, { pos, when: 0.55 }); },
   gunDrop(pos) { for (const w of [0.3, 0.42, 0.5]) hiss(0.35, 0.001, 0.05, 'bandpass', 2100, 5, { pos, when: w }); },
-  // ---- the AI. The browser's own text-to-speech, using a voice on this computer.
+  // ---- the AI, over loudspeakers. The voice itself is made in voice.js.
+  // Returns how long the line lasts, in seconds.
   speak(text) {
-    if (!ctx || muted || !window.speechSynthesis) return;
-    const u = new SpeechSynthesisUtterance(text.toLowerCase());
-    const en = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith('en'));
-    u.voice = en.find((v) => /zira|hazel|susan|samantha|female/i.test(v.name)) || en[0] || null;
-    u.rate = 0.95; u.pitch = 0.85; u.volume = 1;
-    speechSynthesis.speak(u);
+    const data = synth(text), secs = data.length / VOICE.rate;
+    if (!ctx) return secs;
+    this.hush();
+    const b = ctx.createBuffer(1, data.length, VOICE.rate); b.copyToChannel(data, 0);
+    const n = ctx.createBufferSource(), low = filt('highpass', 160), g = ctx.createGain(), echo = ctx.createDelay(1), back = ctx.createGain();
+    n.buffer = b; g.gain.value = 0.85; echo.delayTime.value = 0.17; back.gain.value = 0.24;
+    n.connect(low).connect(g).connect(master); g.connect(echo).connect(back).connect(echo); back.connect(master);
+    n.start(); talking = { n, g };
+    return secs;
   },
-  hush() { if (window.speechSynthesis) speechSynthesis.cancel(); },
+  hush() { if (!talking) return; const { n, g } = talking; talking = null; g.gain.setTargetAtTime(0, ctx.currentTime, 0.02); n.stop(ctx.currentTime + 0.1); },
   chime() { tone('sine', 880, 880, 0.1, 0.01, 0.3); tone('sine', 660, 660, 0.1, 0.01, 0.4, { when: 0.16 }); },
   // ---- level events
   arm() { hiss(0.4, 0.002, 0.08, 'bandpass', 1400, 3); tone('square', 90, 180, 0.2, 0.01, 0.25); hiss(0.5, 0.002, 0.1, 'bandpass', 900, 3, { when: 0.28 }); tone('sine', 60, 40, 0.8, 0.002, 0.3, { when: 0.28 }); },

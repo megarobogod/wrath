@@ -45,6 +45,7 @@ Press P for bigger pixels, which is less work. On a laptop with two graphics chi
 | `src/level1.js` | Level 1: its layout, what happens in it, and what the AI says (`LINES`) |
 | `src/endless.js` | The endless arena and its waves |
 | `src/enemies.js` | The cyborgs, their fear, the drones, their shots. Tuning in `CYBORG`, `FEAR`, `GUN`, `DRONE` |
+| `src/voice.js` | The AI's voice, a small speech synthesiser. Tuning in `VOICE`; spell words it says wrong in `WORDS` |
 | `src/boss.js` | The mini-boss and the practice targets. Tuning in `BOSS` |
 | `src/salvage.js` | Parts and healing. Tuning in `SALVAGE` |
 | `src/arena.js` | Building blocks for maps: rooms, doors, lights, textures, collision |

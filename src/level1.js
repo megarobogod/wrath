@@ -20,7 +20,7 @@ const BETWEEN = 1.6;                      // seconds between waves
 const FALL = { depth: 15, damage: 10 };   // falling costs health, but never kills
 const LIFT = { from: 13, to: 43, speed: 3.3 };
 
-// What the AI says. Edit freely: capitals, and only . , ' ? ! - : / for punctuation.
+// What the AI says (its voice is in voice.js). Edit freely: capitals, and only . , ' ? ! - : / for punctuation.
 const LINES = {
   hello: ['GOOD MORNING, ASSET.', 'THIS IS YOUR FINAL CALIBRATION. TAKE THE FIST.'],
   strike: ['STRIKE THE TARGET.'],
@@ -206,7 +206,7 @@ export class Level1 {
     // ---- the AI's lines, one after another
     if ((this.sayT -= dt) <= 0) {
       const line = !p.dead && this.queue.shift();
-      if (line) { hud.subtitle(line); audio.chime(); audio.speak(line); this.sayT = 1.5 + line.length * 0.062; } else hud.subtitle('');
+      if (line) { hud.subtitle(line); this.sayT = audio.speak(line) + 0.55; } else hud.subtitle('');
     }
     for (const g of this.plinths) { g.rotation.y += dt * 1.2; }
     // ---- launch pads
