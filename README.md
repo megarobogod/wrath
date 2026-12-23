@@ -22,6 +22,7 @@ Then open http://localhost:5177. The first run downloads Three.js and keeps a co
 | Shift | Sprint |
 | C (hold) | Slide. Press it just before landing and it starts as you touch down |
 | Space | Jump. Jumping out of a slide keeps your speed |
+| Jump along a wall | Wall run, while you hold that direction. Space kicks off it |
 | Right click or F | Fist. The faster you're moving, the harder it hits |
 | Left click | Shotgun |
 | R | Reload |

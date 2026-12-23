@@ -86,7 +86,7 @@ export class ViewModel {
     if (p.shots !== this.shots) { if (p.shots > this.shots) { this.kick = 1; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6; } this.shots = p.shots; }
     this.kick *= Math.exp(-dt * 9); this.flashT -= dt;
     this.flash.visible = this.flashT > 0; this.light.intensity = this.flashT > 0 ? 9 : 0;
-    const s = p.body.onGround && !p.sliding ? Math.min(1, p.speed / 14) : 0;
+    const s = (p.body.onGround || p.wall) && !p.sliding ? Math.min(1, p.speed / 14) : 0;
     const bx = Math.sin(p.bob) * 0.024 * s, by = -Math.abs(Math.cos(p.bob)) * 0.03 * s + Math.sin(this.time * 1.4) * 0.003;
     const air = THREE.MathUtils.clamp(-p.body.vel.y * 0.006, -0.05, 0.05) - p.dip * 0.25;
     const down = p.dead ? 0.6 : 0;

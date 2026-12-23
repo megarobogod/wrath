@@ -310,6 +310,22 @@ export class Arena {
     if (!hit) return null;
     return { dist: best, box: hit.box || null, normal: new THREE.Vector3(hit.axis === 0 ? hit.s : 0, hit.axis === 1 ? hit.s : 0, hit.axis === 2 ? hit.s : 0) };
   }
+  // The nearest flat, tall wall face beside a point, or null. Low cover and
+  // corners don't count. `plane` is where the face lies along its normal.
+  wallNear(p, range) {
+    let best = null;
+    for (const k of this.boxes) {
+      if (!k.on || k.y0 > p.y + 1.2 || k.y1 < p.y + 1) continue;
+      const inX = p.x > k.x0 && p.x < k.x1, inZ = p.z > k.z0 && p.z < k.z1;
+      if (inX === inZ) continue;
+      const lo = inX ? k.z0 - p.z : k.x0 - p.x, hi = inX ? p.z - k.z1 : p.x - k.x1;
+      const d = Math.max(lo, hi), s = lo > hi ? -1 : 1;
+      if (d > range || (best && d >= best.d)) continue;
+      const plane = inX ? (s < 0 ? k.z0 : k.z1) : (s < 0 ? k.x0 : k.x1);
+      best = { d, nx: inX ? 0 : s, nz: inX ? s : 0, plane };
+    }
+    return best;
+  }
   canSee(a, b) {
     const d = b.clone().sub(a), len = d.length();
     return !this.raycast(a, d.divideScalar(len || 1), len);

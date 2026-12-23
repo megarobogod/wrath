@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { audio } from './audio.js';
 import { COL } from './fx.js';
+import { HALF } from './arena.js';
 
 // ---------- tuning ----------
 export const MOVE = {
@@ -14,6 +15,14 @@ export const MOVE = {
   slideSteer: 1.6,
   eye: 1.72, slideEye: 0.78, height: 1.9, slideHeight: 0.95, radius: 0.42,
   sensitivity: 0.0022, fov: 80,
+};
+export const WALLRUN = {
+  time: 1.7, speed: 15.5,              // how long it lasts, and the least speed it gives him
+  minSpeed: 6, minAlong: 5,            // how fast he must already be going, and how much of it along the wall
+  reach: 0.95, hold: 0.72,             // how close he must be to catch the wall, and how far off it he runs
+  lift: 5.2, gravity: 5.4,             // a gentle arc: most upward speed he keeps, and how fast it fades
+  kickOut: 8.5, kickUp: 8.4,           // jumping off
+  tilt: 0.24, maxHeight: 8,
 };
 export const FIST = {
   damage: 65,                          // standing still
@@ -50,6 +59,7 @@ export class Player {
     this.shells = SHOTGUN.shells; this.gunT = 0; this.reloadT = 0; this.shots = 0;
     this.punchT = -1; this.fistWait = 0; this.punchHit = false; this.punchBuf = 0; this.lungeT = 0; this.target = null;
     this.hurtAngle = 0; this.hurtT = 0;
+    this.wall = null; this.lastWall = null;
   }
   get eyePos() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.eye, this.body.pos.z); }
   get chest() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.body.height * 0.62, this.body.pos.z); }
@@ -90,7 +100,10 @@ export class Player {
     if (this.sliding && (!k.has('KeyC') || sp < MOVE.slideEnd)) { this.sliding = false; this.slideWait = MOVE.slideWait; }
     b.height = this.sliding ? MOVE.slideHeight : MOVE.height;
 
-    if (this.lungeT > 0) {
+    this.wallRun(dt, wx, wz, moving, game);
+    if (this.wall) {
+      // wallRun() has already set his speed
+    } else if (this.lungeT > 0) {
       this.lungeT -= dt;
       const t = this.target;
       if (t && t.alive) {
@@ -123,15 +136,55 @@ export class Player {
       audio.jump();
     }
     const fall = -v.y, was = b.onGround;
-    game.arena.moveBody(b, dt, MOVE.gravity);
+    game.arena.moveBody(b, dt, this.wall ? WALLRUN.gravity : MOVE.gravity);
+    if (b.onGround) this.lastWall = null; // landing lets him use the same wall again
+    if (b.pos.y > 4.3) { // above the doors nothing can carry him out over the walls
+      const m = HALF - b.radius;
+      b.pos.x = clamp(b.pos.x, -m, m); b.pos.z = clamp(b.pos.z, -m, m);
+    }
     if (b.onGround && !was && fall > 3) { this.dip = Math.min(0.32, fall * 0.024); audio.land(Math.min(1, fall / 11)); game.fx.puff(b.pos, 4, 0.35); }
     this.speed = Math.hypot(v.x, v.z);
     this.strafe = ix;
-    if (b.onGround && !this.sliding && this.speed > 1) {
+    if ((b.onGround || this.wall) && !this.sliding && this.speed > 1) {
       const step = Math.floor(this.bob / Math.PI);
       this.bob += dt * (3.5 + this.speed * 0.72);
-      if (Math.floor(this.bob / Math.PI) !== step) audio.step(sprint ? 1 : 0.7);
+      if (Math.floor(this.bob / Math.PI) !== step) audio.step(sprint || this.wall ? 1 : 0.7);
     }
+  }
+
+  // Running along a wall. He catches it by being in the air beside it, moving
+  // along it and holding that way; he can't catch the same one twice in a row.
+  wallRun(dt, wx, wz, moving, game) {
+    const b = this.body, v = b.vel, w = WALLRUN;
+    if (!this.wall) {
+      if (b.onGround || this.sliding || this.lungeT > 0 || !moving || b.pos.y < 0.25 || b.pos.y > w.maxHeight || v.y < -13) return;
+      const near = game.arena.wallNear(b.pos, w.reach);
+      const last = this.lastWall;
+      if (!near || (last && last.nx === near.nx && last.nz === near.nz && Math.abs(last.plane - near.plane) < 1)) return; // a door counts as its wall
+      const along = v.x * -near.nz + v.z * near.nx, dir = Math.sign(along), tx = -near.nz * dir, tz = near.nx * dir;
+      if (Math.hypot(v.x, v.z) < w.minSpeed || Math.abs(along) < w.minAlong) return;
+      if (wx * tx + wz * tz < 0.35 || v.x * near.nx + v.z * near.nz > 1.5) return; // must be holding along it, not leaving it
+      this.wall = { nx: near.nx, nz: near.nz, tx, tz, t: 0, lost: 0, speed: Math.max(Math.abs(along), w.speed) };
+      this.lastWall = near;
+      v.y = clamp(v.y, w.lift * 0.4, w.lift);
+      audio.land(0.4); this.fovKick = Math.max(this.fovKick, 4);
+    }
+    const r = this.wall;
+    r.t += dt;
+    if (this.jumpBuf > 0) { // kick off it
+      v.x = r.tx * r.speed + r.nx * w.kickOut; v.z = r.tz * r.speed + r.nz * w.kickOut; v.y = w.kickUp;
+      this.jumpBuf = this.coyote = 0; this.wall = null;
+      game.fx.puff(b.pos, 5, 0.35); audio.jump();
+      return;
+    }
+    const near = game.arena.wallNear(b.pos, 1.25), same = near && near.nx === r.nx && near.nz === r.nz;
+    r.lost = same ? 0 : r.lost + dt;
+    const stopped = b.hit && b.hit.nx * r.tx + b.hit.nz * r.tz < -0.7; // ran into something ahead
+    if (b.onGround || this.lungeT > 0 || stopped || r.t > w.time || r.lost > 0.1 || !moving || wx * r.tx + wz * r.tz < 0.1 || this.slideBuf > 0) { this.wall = null; return; }
+    // doors are set back a little, so don't get pulled into the doorway
+    const pull = same && near.d < 0.95 ? (w.hold - near.d) * 12 : 0;
+    v.x = r.tx * r.speed + r.nx * pull; v.z = r.tz * r.speed + r.nz * pull;
+    if (Math.random() < dt * 26) game.fx.sparks(new THREE.Vector3(b.pos.x - r.nx * 0.6, b.pos.y + 0.1, b.pos.z - r.nz * 0.6), new THREE.Vector3(-r.tx * 0.6 + r.nx * 0.4, 0.2, -r.tz * 0.6 + r.nz * 0.4), 2, 4);
   }
 
   // ------------------------------------------------------------- the fist
@@ -257,11 +310,13 @@ export class Player {
       this.eye += (0.3 - this.eye) * ease(4); this.roll += (0.5 - this.roll) * ease(3);
     } else {
       this.eye += ((this.sliding ? MOVE.slideEye : MOVE.eye) - this.eye) * ease(18);
-      this.roll += ((this.sliding ? 0.045 : 0) - (this.strafe || 0) * 0.018 - this.roll) * ease(12);
+      // on a wall he leans away from it
+      const lean = this.wall ? -(this.wall.nx * Math.cos(this.yaw) - this.wall.nz * Math.sin(this.yaw)) * WALLRUN.tilt : 0;
+      this.roll += ((this.sliding ? 0.045 : 0) - (this.strafe || 0) * 0.018 + lean - this.roll) * ease(12);
     }
     this.dip *= Math.exp(-dt * 9); this.recoil *= Math.exp(-dt * 9); this.shake *= Math.exp(-dt * 7); this.fovKick *= Math.exp(-dt * 9);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.8); this.healFlash = Math.max(0, this.healFlash - dt * 2); this.hurtT -= dt;
-    const s = b.onGround && !this.sliding ? Math.min(1, this.speed / 14) : 0, sh = this.shake * 0.05, r = () => (Math.random() - 0.5) * sh;
+    const s = (b.onGround || this.wall) && !this.sliding ? Math.min(1, this.speed / 14) : 0, sh = this.shake * 0.05, r = () => (Math.random() - 0.5) * sh;
     c.position.set(b.pos.x + r(), b.pos.y + this.eye - Math.abs(Math.cos(this.bob)) * 0.055 * s - this.dip + r(), b.pos.z + r());
     c.rotation.set(clamp(this.pitch + this.recoil, -1.55, 1.55), this.yaw, this.roll + r() * 0.4);
     const fov = MOVE.fov + clamp((this.speed - 9) * 0.9, 0, 11);
