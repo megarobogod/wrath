@@ -19,8 +19,14 @@
     <div id="vitals" class="box">
       <div class="row"><div data-px="2" data-col="#ff3b22">INTEGRITY</div><div id="hpNum" data-px="4">100</div></div>
       <div class="bar"><div id="hpFill"></div></div>
-      <div class="row"><div id="shellLabel" data-px="2" data-col="#ffb02e">SHELLS</div><div id="shells"></div></div>
+      <div class="row" id="shellRow"><div id="shellLabel" data-px="2" data-col="#ffb02e">SHELLS</div><div id="shells"></div></div>
     </div>
+  </div>
+
+  <div id="story" class="hidden">
+    <div id="bossbar" class="hidden"><div data-px="3" data-col="#ff2a14">WARDEN</div><div class="bar"><div id="bossFill"></div></div></div>
+    <div id="prompt" class="hidden" data-px="3"></div>
+    <div id="subtitle" class="hidden"></div>
   </div>
 
   <div id="overlay">
@@ -38,8 +44,10 @@
       <tr><td data-px="2" data-col="#ffb02e">M</td><td data-px="2">Mute</td></tr>
     </table>
     <div id="startText" data-px="3">LOADING</div>
+    <div id="mode" data-px="2" data-col="#ffb02e">ENDLESS ARENA</div>
   </div>
   <div id="pause" class="hidden"><h2 data-px="8">PAUSED</h2><p data-px="2">Click to resume</p></div>
+  <div id="end" class="hidden"><h2 data-px="8" data-col="#ff2a14">FLOOR 001 CLEARED</h2><p id="endTime" data-px="4"></p><p id="endKills" data-px="3"></p><p id="endDeaths" data-px="3"></p><p data-px="2">Click to run it again</p></div>
   <div id="dead" class="hidden"><h2 data-px="10" data-col="#ff2a14">OFFLINE</h2><p id="deadStats" data-px="3"></p><p id="deadSub" data-px="2"></p></div>
 
   <script>

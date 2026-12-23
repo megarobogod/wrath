@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { pixelTexture, retro, rand } from './retro.js';
 
 const rnd = (s) => (Math.random() - 0.5) * 2 * s;
-const v = new THREE.Vector3();
+const v = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0);
 
 export const SCALE = { uScale: { value: 300 } }; // set from the picture height
 
@@ -33,14 +33,14 @@ class Particles {
     q.life = q.max = life; q.grav = grav; q.a = alpha;
     a.color.setXYZ(i, col[0], col[1], col[2]); a.size.setX(i, size);
   }
-  update(dt) {
+  update(dt, floor) {
     const a = this.geo.attributes, drag = Math.exp(-dt * 1.8);
     for (let i = 0; i < this.max; i++) {
       const q = this.p[i];
       if (q.life <= 0) { a.alpha.setX(i, 0); continue; }
       q.life -= dt; q.vy -= q.grav * dt; q.vx *= drag; q.vz *= drag;
       q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-      if (q.y < 0.03 && q.grav > 0) { q.y = 0.03; q.vy *= -0.4; }
+      if (q.y < floor + 0.03 && q.y > floor - 0.5 && q.grav > 0) { q.y = floor + 0.03; q.vy *= -0.4; }
       a.position.setXYZ(i, q.x, q.y, q.z);
       a.alpha.setX(i, Math.max(0, q.life / q.max) * q.a);
     }
@@ -144,11 +144,13 @@ export class FX {
     const i = this.dNext; this.dNext = (i + 1) % DEBRIS;
     const q = this.debris[i];
     q.p = p.clone(); q.v = vel.clone(); q.s = [w, h, d]; q.life = 5 + Math.random() * 4;
+    const under = this.arena.raycast(p, DOWN, 30); q.floor = under ? p.y - under.dist : -Infinity;
     q.r = new THREE.Euler(rnd(3), rnd(3), rnd(3)); q.w = [rnd(14), rnd(14), rnd(14)]; q.still = false;
     this.dMesh.setColorAt(i, colour); this.dMesh.instanceColor.needsUpdate = true;
   }
-  update(dt) {
-    this.glow.update(dt); this.smoke.update(dt);
+  // `floor` is the height of the ground he is on, for sparks and drops to bounce on
+  update(dt, floor = 0) {
+    this.glow.update(dt, floor); this.smoke.update(dt, floor);
     const c = this.tracers.geometry.attributes.color;
     for (let i = 0; i < this.nT; i++) {
       this.tLife[i] -= dt;
@@ -175,8 +177,8 @@ export class FX {
           q.p.addScaledVector(q.v, -dt); q.v.multiplyScalar(-0.35); break;
         }
         q.r.x += q.w[0] * dt; q.r.y += q.w[1] * dt; q.r.z += q.w[2] * dt;
-        if (q.p.y < rest) {
-          q.p.y = rest; q.v.y *= -0.35; q.v.x *= 0.65; q.v.z *= 0.65; q.w = q.w.map((a) => a * 0.5);
+        if (q.p.y < q.floor + rest && q.p.y > q.floor - 1) {
+          q.p.y = q.floor + rest; q.v.y *= -0.35; q.v.x *= 0.65; q.v.z *= 0.65; q.w = q.w.map((a) => a * 0.5);
           if (q.v.length() < 0.6) { q.still = true; q.r.x = 0; q.r.z = 0; }
         }
       }

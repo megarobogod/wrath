@@ -1,6 +1,8 @@
 # WRATH
 
-A fast first-person shooter about being the thing everyone else is afraid of. This is the first prototype: one arena, two weapons, and cyborgs who are scared of you.
+A fast first-person shooter about being the thing everyone else is afraid of. This is a prototype: one full level that ends in a mini-boss, plus an endless arena.
+
+The level saves checkpoints as you go, and tells you how to play along the way. The endless arena is on the start screen.
 
 It runs in the browser with [Three.js](https://threejs.org). There's no build step, nothing to install, and no asset files: every texture, model and sound is made in code.
 
@@ -40,9 +42,13 @@ Press P for bigger pixels, which is less work. On a laptop with two graphics chi
 | --- | --- |
 | `src/main.js` | Setup, input, game loop |
 | `src/player.js` | Movement, fist, shotgun, health. Tuning in `MOVE`, `FIST`, `SHOTGUN` |
-| `src/enemies.js` | The cyborgs, their fear, their shots, waves. Tuning in `CYBORG`, `FEAR`, `GUN` |
+| `src/level1.js` | Level 1: its layout, what happens in it, and what the AI says (`LINES`) |
+| `src/endless.js` | The endless arena and its waves |
+| `src/enemies.js` | The cyborgs, their fear, the drones, their shots. Tuning in `CYBORG`, `FEAR`, `GUN`, `DRONE` |
+| `src/boss.js` | The mini-boss and the practice targets. Tuning in `BOSS` |
 | `src/salvage.js` | Parts and healing. Tuning in `SALVAGE` |
-| `src/arena.js` | The level, doors, lights, collision |
+| `src/arena.js` | Building blocks for maps: rooms, doors, lights, textures, collision |
+| `tools/pilot.js` | A scripted player that runs the level, for testing |
 | `src/retro.js` | The look: pixel textures, low-poly shapes, the pixel font |
 | `src/viewmodel.js` | The arms on screen |
 | `src/fx.js`, `src/audio.js`, `src/hud.js` | Effects, sound, HUD |

@@ -15,7 +15,7 @@ const rod = (p, mat, r, len, x, y, z, r2 = r, seg = 8) => add(p, new THREE.Cylin
 const lerp = THREE.MathUtils.lerp, smooth = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 // a closed fist, knuckles towards -z
-function fistMesh(p, k) {
+export function fistMesh(p, k) {
   box(p, M.dark, 0.12 * k, 0.1 * k, 0.12 * k, 0, 0, 0);
   box(p, M.plate, 0.128 * k, 0.03 * k, 0.11 * k, 0, 0.052 * k, 0.005 * k);
   for (let i = 0; i < 4; i++) {
@@ -92,6 +92,9 @@ export class ViewModel {
     const down = p.dead ? 0.6 : 0;
     this.drop = lerp(this.drop || 0, down, 1 - Math.exp(-dt * 4));
 
+    // arms rise into view when he's given them
+    this.fistUp = lerp(this.fistUp ?? 0, p.hasFist ? 1 : 0, 1 - Math.exp(-dt * 7)); this.gunUp = lerp(this.gunUp ?? 0, p.hasGun ? 1 : 0, 1 - Math.exp(-dt * 7));
+    this.fist.visible = this.fistUp > 0.02; this.arm.visible = this.gunUp > 0.02;
     // ---- the punch: draw back, drive through the middle of the screen, return
     let back = 0, out = 0; const t = p.punchT;
     if (t >= 0) {
@@ -100,7 +103,7 @@ export class ViewModel {
     }
     const slide = this.slide = lerp(this.slide || 0, p.sliding ? 1 : 0, e);
     const f = this.fist;
-    f.position.set(-0.35 + out * 0.32 - back * 0.05 + bx + this.sx, -0.26 + out * 0.18 - back * 0.03 + by + this.sy + air + slide * 0.05 - this.drop, -0.98 - out * 0.3 + back * 0.3);
+    f.position.set(-0.35 + out * 0.32 - back * 0.05 + bx + this.sx, -0.26 + out * 0.18 - back * 0.03 + by + this.sy + air + slide * 0.05 - this.drop - (1 - this.fistUp) * 0.7, -0.98 - out * 0.3 + back * 0.3);
     f.rotation.set(0.24 + out * 0.2, -0.3 - out * 0.1, 0.35 - out * 1.2 + slide * 0.3);
     for (const r of this.pistons) r.position.z = 0.13 + back * 0.08 - out * 0.03;
     M.core.color.setRGB(3 + out * 9 + back * 5, 0.5 + out * 5, 0.16 + out * 3);
@@ -110,7 +113,7 @@ export class ViewModel {
     const spin = p.gunT > 0 && p.shells > 0 ? smooth((since - 0.14) / 0.36) : 0;
     const re = p.reloadT > 0 ? 1 - p.reloadT / SHOTGUN.reload : 0, rl = p.reloadT > 0 ? smooth(re / 0.18) * (1 - smooth((re - 0.82) / 0.18)) : 0;
     const jolt = rl * Math.max(0, Math.sin(re * 6.283 * 6)) * 0.02, arc = Math.sin(spin * Math.PI);
-    this.arm.position.set(0.33 + bx + this.sx - out * -0.07, -0.3 + by + this.sy + air + this.kick * 0.05 + arc * 0.05 - rl * 0.13 + jolt - this.drop - out * 0.06, -0.7 + this.kick * 0.16 + out * 0.1);
+    this.arm.position.set(0.33 + bx + this.sx - out * -0.07, -0.3 + by + this.sy + air + this.kick * 0.05 + arc * 0.05 - rl * 0.13 + jolt - this.drop - out * 0.06 - (1 - this.gunUp) * 0.7, -0.7 + this.kick * 0.16 + out * 0.1);
     this.arm.rotation.set(0.04 + this.kick * 0.5 + rl * 0.55, 0.05 + rl * 0.5, -slide * 0.35 + rl * 0.35);
     this.gun.rotation.x = spin * Math.PI * 2;
     this.lever.rotation.x = -Math.sin(spin * Math.PI) * 0.9;

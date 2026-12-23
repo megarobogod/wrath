@@ -83,8 +83,24 @@ const FONT = {};
 I0E04040404040E J0702020202120C K11121418141211 L1010101010101F M111B1515111111 N11191513111111 O0E11111111110E P1E11111E101010
 Q0E11111115120D R1E11111E141211 S0F10100E01011E T1F040404040404 U1111111111110E V11111111110A04 W11111115151B11 X11110A040A1111
 Y11110A04040404 Z1F01020408101F 00E11131519110E 1040C040404040E 20E11010608101F 31F02040201110E 402060A121F0202 51F101E0101110E
-60608101E11110E 71F010204080808 80E11110E11110E 90E11110F01020C .00000000000C0C :000C0C000C0C00 /01010204081010 -0000001F000000`
+60608101E11110E 71F010204080808 80E11110E11110E 90E11110F01020C .00000000000C0C :000C0C000C0C00 /01010204081010 -0000001F000000
+,000000000C0408 '0C040800000000 ?0E110102040004 !04040404040004`
   .split(/\s+/).forEach((s) => { FONT[s[0]] = s.slice(1).match(/../g).map((h) => parseInt(h, 16)); });
+
+// Draw one line of text with its top left corner at x, y; one pixel per dot.
+export function drawText(g, text, x, y, colour) {
+  g.fillStyle = colour;
+  [...text.toUpperCase()].forEach((ch, i) => (FONT[ch] || []).forEach((row, j) => { for (let b = 0; b < 5; b++) if (row >> (4 - b) & 1) g.fillRect(x + i * 6 + b, y + j, 1, 1); }));
+}
+// A wall sign: lines of text on a dark board. Faces +z until you turn it.
+export function sign(rows, colour, height = 1.2, back = '#120808') {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = Math.max(...rows.map((r) => r.length)) * 6 + 9; c.height = rows.length * 10 + 7;
+  g.fillStyle = colour; g.fillRect(0, 0, c.width, c.height); g.fillStyle = back; g.fillRect(1, 1, c.width - 2, c.height - 2);
+  rows.forEach((r, i) => drawText(g, r, 5 + (c.width - 9 - r.length * 6) / 2 | 0, 5 + i * 10, colour));
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(height * c.width / c.height, height), new THREE.MeshBasicMaterial({ map: t }));
+}
 
 // Fill an element with pixel text. data-px on the element sets the pixel size.
 export function setText(el, text) {
@@ -94,8 +110,7 @@ export function setText(el, text) {
   const px = +el.dataset.px || 2, c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = Math.max(1, text.length * 6 - 1) + 1; c.height = 8;
   for (const [o, col] of [[1, '#000'], [0, el.dataset.col || '#fff']]) { // hard drop shadow, then the letters
-    g.fillStyle = col;
-    [...text].forEach((ch, i) => (FONT[ch] || []).forEach((row, y) => { for (let b = 0; b < 5; b++) if (row >> (4 - b) & 1) g.fillRect(i * 6 + b + o, y + o, 1, 1); }));
+    drawText(g, text, o, o, col);
   }
   c.style.width = c.width * px + 'px'; c.style.height = c.height * px + 'px';
   el.replaceChildren(c);

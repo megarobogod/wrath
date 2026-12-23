@@ -61,7 +61,7 @@ export const audio = {
     n.buffer = noiseBuf; n.loop = true; g.gain.value = 0.07; lfo.frequency.value = 0.06; lg.gain.value = 120;
     lfo.connect(lg).connect(f.frequency); n.connect(f).connect(g).connect(master); n.start(); lfo.start();
   },
-  toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : VOLUME; },
+  toggleMute() { muted = !muted; if (muted && window.speechSynthesis) speechSynthesis.cancel(); if (master) master.gain.value = muted ? 0 : VOLUME; },
   listen(pos, yaw) { ear.x = pos.x; ear.z = pos.z; ear.yaw = yaw; },
 
   // ---- him. Heavy, mechanical.
@@ -99,6 +99,29 @@ export const audio = {
   thud(pos) { tone('sine', 90, 40, 0.8, 0.001, 0.15, { pos }); hiss(0.4, 0.001, 0.1, 'bandpass', 600, 2, { pos }); },
   door(pos) { hiss(0.5, 0.05, 0.6, 'bandpass', 420, 2, { pos }); tone('sawtooth', 60, 85, 0.25, 0.05, 0.5, { pos }); tone('sine', 70, 35, 0.7, 0.002, 0.2, { pos, when: 0.55 }); },
   gunDrop(pos) { for (const w of [0.3, 0.42, 0.5]) hiss(0.35, 0.001, 0.05, 'bandpass', 2100, 5, { pos, when: w }); },
+  // ---- the AI. The browser's own text-to-speech, using a voice on this computer.
+  speak(text) {
+    if (!ctx || muted || !window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(text.toLowerCase());
+    const en = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith('en'));
+    u.voice = en.find((v) => /zira|hazel|susan|samantha|female/i.test(v.name)) || en[0] || null;
+    u.rate = 0.95; u.pitch = 0.85; u.volume = 1;
+    speechSynthesis.speak(u);
+  },
+  hush() { if (window.speechSynthesis) speechSynthesis.cancel(); },
+  chime() { tone('sine', 880, 880, 0.1, 0.01, 0.3); tone('sine', 660, 660, 0.1, 0.01, 0.4, { when: 0.16 }); },
+  // ---- level events
+  arm() { hiss(0.4, 0.002, 0.08, 'bandpass', 1400, 3); tone('square', 90, 180, 0.2, 0.01, 0.25); hiss(0.5, 0.002, 0.1, 'bandpass', 900, 3, { when: 0.28 }); tone('sine', 60, 40, 0.8, 0.002, 0.3, { when: 0.28 }); },
+  snap() { hiss(1, 0.001, 1.2, 'highpass', 1500, 1, { to: 200 }); tone('sawtooth', 2400, 40, 0.5, 0.001, 1.1, { dirty: true }); tone('sine', 45, 28, 1, 0.01, 1.6); },
+  alarm() { for (let i = 0; i < 3; i++) tone('square', 420, 300, 0.12, 0.02, 0.5, { when: i * 0.8 }); },
+  launch() { hiss(0.7, 0.005, 0.35, 'bandpass', 500, 1, { to: 2600 }); tone('sine', 70, 240, 0.6, 0.005, 0.25); },
+  smash(pos) { hiss(1.1, 0.001, 0.7, 'lowpass', 2200, 0.7, { pos, to: 150 }); tone('sine', 110, 24, 1.1, 0.001, 0.7, { pos, dirty: true }); for (let i = 0; i < 7; i++) hiss(0.35, 0.001, 0.08, 'bandpass', 900 + Math.random() * 2200, 5, { pos, when: 0.1 + Math.random() * 0.7 }); },
+  lift() { tone('sawtooth', 48, 62, 0.22, 0.6, 1.4); hiss(0.3, 0.3, 1.6, 'lowpass', 300); },
+  // ---- the mini-boss
+  bossStep(pos) { tone('sine', 65, 26, 0.9, 0.002, 0.2, { pos }); hiss(0.4, 0.002, 0.1, 'lowpass', 600, 1, { pos }); },
+  bossRoar(pos) { tone('sawtooth', 70, 46, 0.7, 0.08, 1.1, { pos, dirty: true }); tone('sawtooth', 105, 60, 0.5, 0.08, 1, { pos, dirty: true }); hiss(0.4, 0.1, 1, 'bandpass', 500, 2, { pos }); },
+  bossWind(pos) { tone('sawtooth', 60, 260, 0.5, 0.5, 0.15, { pos, dirty: true }); },
+  clang(pos) { for (const f of [640, 1130, 1790]) tone('triangle', f, f * 0.98, 0.16, 0.001, 0.35, { pos }); hiss(0.4, 0.001, 0.06, 'highpass', 2500, 1, { pos }); },
   // ---- drones: clean, electronic, no voice at all
   droneHum(pos, k) { tone('triangle', 150 + k * 50, 155 + k * 50, 0.09, 0.08, 0.2, { pos }); },
   droneLock(pos) { for (let i = 0; i < 6; i++) tone('square', 1100 + i * 90, 1100 + i * 90, 0.07, 0.002, 0.04, { pos, when: i * 0.1 }); },

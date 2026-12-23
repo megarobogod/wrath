@@ -1,15 +1,15 @@
-// The arena: one flat floor at the bottom of an enormous shaft, plus the
-// collision, raycasts and "is the way clear" checks everything else uses.
+// Building blocks for every map: textures, rooms, doors, gates, the megastructure
+// outside, lights, and the collision and raycasts everything else uses.
+// The maps themselves are in endless.js and level1.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audio } from './audio.js';
 import { rand, blotches, pixelTexture } from './retro.js';
 
 // ---------- tuning ----------
-export const HALF = 28;        // the floor runs from -HALF to +HALF both ways (metres)
-const WALL_H = 12;
-const DOOR_W = 4, DOOR_H = 4.2;
-const NICHE = 3.4;             // depth of the space behind each door
+const WALL = 2;                // wall thickness (metres)
+const NICHE = 3.4;             // depth of the space behind a door that enemies come out of
+const LIGHTS = 6;              // real lights; they jump to whichever lamps are nearest to him
 const STEP = 0.35;             // how high a ledge you walk straight up
 
 // ---------------------------------------------------------------- textures
@@ -56,6 +56,14 @@ const doorTex = () => pixelTexture(64, [150, 44, 34], (x, y) => {
   return 0.7 + big(x * 2, y * 2) * 0.35 + grit();
 });
 
+// the calibration chamber: clean panels, thin red lines
+const labTex = () => pixelTexture(64, [196, 204, 214], (x, y) => {
+  if (x % 32 === 0 || y % 32 === 0) return 0.4;
+  if (x % 32 === 1 || y % 32 === 1) return 1.1;
+  if (x === 47 || y === 47) return [0.9, [200, 40, 30]];
+  return 0.82 + big(x * 2, y * 2) * 0.14 + grit() * 0.4;
+});
+
 // a box whose texture tiles by real size instead of stretching
 export function tiledBox(w, h, d, tile) {
   const geo = new THREE.BoxGeometry(w, h, d);
@@ -71,110 +79,105 @@ export function tiledBox(w, h, d, tile) {
 export class Arena {
   constructor(scene) {
     this.scene = scene;
-    this.boxes = [];
-    this.doors = [];
+    this.boxes = [];                   // everything solid
+    this.doors = [];                   // doors enemies use, and gates he uses
+    this.lamps = [];                   // where light comes from: { x, y, z, color, power, dist }
+    this.base = -Infinity;             // an endless floor at this height, if a map wants one
+    this.lid = Infinity;               // above this height he is kept inside `limit`
+    this.parts = new Map();            // still geometry, joined up by material in finish()
     const flat = (map) => new THREE.MeshLambertMaterial({ map });
     this.mat = {
-      floor: flat(floorTex()), wall: flat(wallTex()), dark: flat(metalTex()), door: flat(doorTex()),
+      floor: flat(floorTex()), wall: flat(wallTex()), dark: flat(metalTex()), door: flat(doorTex()), lab: flat(labTex()),
       strip: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.5, 0.4) }),
+      labStrip: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.6, 3) }),
+      red: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.1) }),
     };
-    this.buildFloor();
-    this.buildWalls();
-    this.buildCover();
-    this.buildShaft();
+    this.pool = Array.from({ length: LIGHTS }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 1.6); scene.add(l); return l; });
     this.buildLights();
   }
 
-  // a solid, visible block standing on y
-  block(x, y, z, w, h, d, mat, tile = 4, solid = true) {
-    const m = new THREE.Mesh(tiledBox(w, h, d, tile), mat);
-    m.position.set(x, y + h / 2, z);
-    m.castShadow = m.receiveShadow = true;
-    this.scene.add(m);
-    const box = { x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, z0: z - d / 2, z1: z + d / 2, on: true, mesh: m };
+  // A block given by its edges. mat null = invisible but solid.
+  add(x0, x1, y0, y1, z0, z1, mat, { tile = 4, solid = true, moves = false } = {}) {
+    const box = { x0, x1, y0, y1, z0, z1, on: true, moves, mesh: null };
+    if (mat) {
+      const g = tiledBox(x1 - x0, y1 - y0, z1 - z0, tile);
+      if (moves) {
+        box.mesh = new THREE.Mesh(g, mat); box.mesh.castShadow = box.mesh.receiveShadow = true;
+        box.mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        this.scene.add(box.mesh);
+      } else {
+        g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        if (!this.parts.has(mat)) this.parts.set(mat, []);
+        this.parts.get(mat).push(g);
+      }
+    }
     if (solid) this.boxes.push(box);
     return box;
   }
+  // the same, standing on y and centred on x, z
+  block(x, y, z, w, h, d, mat, tile = 4, solid = true) { return this.add(x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, mat, { tile, solid }); }
+  lamp(x, y, z, color = 0xffb060, power = 40, dist = 18) { const l = { x, y, z, color, power, dist }; this.lamps.push(l); return l; }
 
-  buildFloor() {
-    const size = HALF * 2 + NICHE * 2 + 4;
-    const geo = new THREE.PlaneGeometry(size, size);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * size / 4, uv.getY(i) * size / 4);
-    const m = new THREE.Mesh(geo, this.mat.floor);
-    m.rotation.x = -Math.PI / 2;
-    m.receiveShadow = true;
-    this.scene.add(m);
-  }
-
-  // four walls, each with a door in it
-  buildWalls() {
-    const T = 2; // wall thickness
-    const offsets = [8, -8, 8, -8];
-    for (let i = 0; i < 4; i++) {
-      const a = i * Math.PI / 2;
-      // n points into the arena, s runs along the wall
-      const n = { x: Math.round(Math.sin(a)), z: Math.round(Math.cos(a)) };
-      const s = { x: n.z, z: -n.x };
-      const at = (along, out) => ({ x: s.x * along - n.x * out, z: s.z * along - n.z * out });
-      const put = (along, out, y, len, h, deep, mat, tile, solid) => {
-        const p = at(along, out);
-        return this.block(p.x, y, p.z, Math.abs(s.x) * len + Math.abs(n.x) * deep, h, Math.abs(s.z) * len + Math.abs(n.z) * deep, mat, tile, solid);
+  // A box room. `walls` has a list of openings for each side that should be built:
+  //   { at, w, h, sill, kind }  at = world position along the wall, sill = height above the floor
+  //   kind 'spawn' (enemies come out), 'gate' (he goes through), or 'open'
+  // Returns { x0, x1, z0, z1, y, h, doors, gates }.
+  room({ x0, x1, z0, z1, y = 0, h = 12, floor = this.mat.floor, wall = this.mat.wall, ceil = false, trim = true, strip = this.mat.strip, walls = {} }) {
+    const R = { x0, x1, z0, z1, y, h, doors: [], gates: [] }, T = WALL, D = 2;
+    if (floor) this.add(x0, x1, y - D, y, z0, z1, floor);
+    if (ceil) this.add(x0 - T, x1 + T, y + h, y + h + 1, z0 - T, z1 + T, wall);
+    for (const side of Object.keys(walls)) {
+      const ns = side === 'n' || side === 's', sign = side === 'n' || side === 'w' ? 1 : -1;
+      const plane = { n: z0, s: z1, w: x0, e: x1 }[side], lo = ns ? x0 : z0, hi = ns ? x1 : z1;
+      const n = ns ? { x: 0, z: sign } : { x: sign, z: 0 }, sv = ns ? { x: 1, z: 0 } : { x: 0, z: 1 };
+      const at = (a, out) => (ns ? { x: a, z: plane - sign * out } : { x: plane - sign * out, z: a });
+      // a0..a1 along the wall, o0..o1 outwards from its face
+      const put = (a0, a1, o0, o1, b0, b1, mat, opt) => {
+        const p = plane - sign * o0, q = plane - sign * o1, m0 = Math.min(p, q), m1 = Math.max(p, q);
+        return ns ? this.add(a0, a1, b0, b1, m0, m1, mat, opt) : this.add(m0, m1, b0, b1, a0, a1, mat, opt);
       };
-      const o = offsets[i], L = HALF + T;
-      const mid = HALF + T / 2;
-      const left = o - DOOR_W / 2 + L, right = L - o - DOOR_W / 2;
-      put(-L + left / 2, mid, 0, left, WALL_H, T, this.mat.wall);
-      put(L - right / 2, mid, 0, right, WALL_H, T, this.mat.wall);
-      put(o, mid, DOOR_H, DOOR_W, WALL_H - DOOR_H, T, this.mat.wall);
-      // the space behind the door
-      const back = HALF + T + NICHE;
-      put(o - DOOR_W / 2 - 0.3, HALF + T + NICHE / 2, 0, 0.6, DOOR_H + 0.5, NICHE, this.mat.dark);
-      put(o + DOOR_W / 2 + 0.3, HALF + T + NICHE / 2, 0, 0.6, DOOR_H + 0.5, NICHE, this.mat.dark);
-      put(o, back + 0.3, 0, DOOR_W + 1.2, DOOR_H + 0.5, 0.6, this.mat.dark);
-      put(o, HALF + T + NICHE / 2, DOOR_H, DOOR_W, 0.5, NICHE, this.mat.dark);
-      // the door itself, its frame and its light
-      const panel = put(o, HALF + 0.55, 0, DOOR_W, DOOR_H, 0.35, this.mat.door, 4.2);
-      panel.moves = true;
-      put(o - DOOR_W / 2 - 0.25, HALF - 0.05, 0, 0.5, DOOR_H + 0.5, 0.3, this.mat.dark, 2);
-      put(o + DOOR_W / 2 + 0.25, HALF - 0.05, 0, 0.5, DOOR_H + 0.5, 0.3, this.mat.dark, 2);
-      put(o, HALF - 0.05, DOOR_H, DOOR_W + 1, 0.5, 0.3, this.mat.dark, 2);
-      const lampMat = new THREE.MeshBasicMaterial();
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(s.x) * 2.4 + 0.1, 0.12, Math.abs(s.z) * 2.4 + 0.1), lampMat);
-      const lp = at(o, HALF - 0.24);
-      lamp.position.set(lp.x, DOOR_H + 0.25, lp.z);
-      this.scene.add(lamp);
-      const light = new THREE.PointLight(0xff3018, 40, 16, 1.6);
-      const lq = at(o, HALF - 1);
-      light.position.set(lq.x, DOOR_H + 0.1, lq.z);
-      this.scene.add(light);
-      this.doors.push({ n, s, front: at(o, HALF - 1), inside: at(o, HALF + T + 1.6), panel, lampMat, light, open: 0, openT: 0, shake: 0 });
-      // cold light strips along the wall
-      for (const along of [-20, -4, 20]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(s.x) * 5 + 0.08, 0.14, Math.abs(s.z) * 5 + 0.08), this.mat.strip);
-        const sp = at(along * (i % 2 ? -1 : 1), HALF - 0.03);
-        strip.position.set(sp.x, 7.5, sp.z);
-        this.scene.add(strip);
+      const dark = this.mat.dark, two = { tile: 2 };
+      let from = lo - T;
+      for (const o of [...walls[side]].sort((a, b) => a.at - b.at)) {
+        const w = o.w || 4, H = o.h || 4.2, f = y + (o.sill || 0), a0 = o.at - w / 2, a1 = o.at + w / 2;
+        put(from, a0, 0, T, y - D, y + h, wall);
+        put(a0, a1, 0, T, f + H, y + h, wall);
+        put(a0, a1, 0, T, y - D, f, o.sill ? wall : dark);
+        from = a1;
+        if (o.kind === 'open') continue;
+        // frames
+        const frame = (o0, o1) => { put(a0 - 0.5, a0, o0, o1, f, f + H + 0.5, dark, two); put(a1, a1 + 0.5, o0, o1, f, f + H + 0.5, dark, two); put(a0 - 0.5, a1 + 0.5, o0, o1, f + H, f + H + 0.5, dark, two); };
+        frame(-0.2, 0.1);
+        const spawn = o.kind === 'spawn', lampMat = new THREE.MeshBasicMaterial(), lamps = [];
+        if (spawn) {
+          put(a0 - 0.6, a0, T, T + NICHE, f, f + H + 0.5, dark); put(a1, a1 + 0.6, T, T + NICHE, f, f + H + 0.5, dark);
+          put(a0 - 0.6, a1 + 0.6, T + NICHE, T + NICHE + 0.6, f, f + H + 0.5, dark);
+          put(a0, a1, T, T + NICHE, f + H, f + H + 0.5, dark); put(a0 - 0.6, a1 + 0.6, T, T + NICHE + 0.6, f - 1, f, dark);
+        } else frame(T - 0.1, T + 0.2);
+        const mid = spawn ? 0.55 : T / 2;
+        const panel = put(a0, a1, mid - 0.18, mid + 0.18, f, f + H, this.mat.door, { tile: 4.2, moves: true });
+        const glow = (out) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(ns ? 2.4 : 0.1, 0.12, ns ? 0.1 : 2.4), lampMat), q = at(o.at, out);
+          m.position.set(q.x, f + H + 0.25, q.z); this.scene.add(m);
+          const l = at(o.at, out < 0 ? -1 : T + 1);
+          lamps.push(this.lamp(l.x, f + H + 0.1, l.z, 0xff3018, 40, 16));
+        };
+        glow(-0.24); if (!spawn) glow(T + 0.24);
+        const d = { kind: o.kind, n, s: sv, y: f, h: H, x: panel.mesh.position.x, z: panel.mesh.position.z, front: at(o.at, -1), inside: at(o.at, T + 1.6), panel, lampMat, lamps, open: 0, openT: 0, shake: 0, want: false };
+        this.doors.push(d); R.doors.push(d); if (!spawn) R.gates.push(d);
       }
-      // a ledge around the top
-      put(0, HALF - 0.4, WALL_H - 0.8, HALF * 2, 0.8, 1.2, this.mat.dark, 4, false);
+      put(from, hi + T, 0, T, y - D, y + h, wall);
+      if (trim) {
+        for (const k of [0.14, 0.43, 0.86]) { const a = lo + (hi - lo) * k; put(a - 2.5, a + 2.5, -0.06, 0, y + 7.4, y + 7.54, strip, { solid: false }); }
+        put(lo, hi, -1, 0.2, y + h - 0.8, y + h, dark, { solid: false });
+      }
     }
+    return R;
   }
 
-  // The floor is flat. Pillars break sight lines, barriers are for jumping.
-  buildCover() {
-    for (const [x, z] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) {
-      this.block(x, 0, z, 3, 46, 3, this.mat.wall);
-      this.block(x, 0, z, 3.6, 0.3, 3.6, this.mat.dark, 2);
-      for (const y of [6, 20, 34]) this.block(x, y, z, 3.5, 0.6, 3.5, this.mat.dark, 2, false);
-    }
-    for (const [x, z, w, d] of [[0, -16, 7, 0.9], [0, 16, 7, 0.9], [-19, 1, 0.9, 7], [19, -1, 0.9, 7], [-4, -3, 3.5, 0.9], [5, 4, 0.9, 3.5], [-20, -19, 4, 0.9], [20, 19, 4, 0.9]]) {
-      this.block(x, 0, z, w, 1.05, d, this.mat.dark, 1.05);
-    }
-  }
-
-  // The megastructure going up out of sight. Nothing here can be touched.
-  buildShaft() {
+  // The megastructure going up out of sight, built round (cx, cz). Nothing here can
+  // be touched. `columns` are extra [x0, x1, z0, z1, top] pillars holding rooms up.
+  buildShaft(cx = 0, cz = 0, radius = 58, columns = []) {
     // one window cell is 4 x 4 pixels; most are dark
     const lit = Array.from({ length: 1024 }, () => (rand() < 0.13 ? (rand() < 0.3 ? 2 : 1) : 0));
     const windows = pixelTexture(N, [255, 150, 60], (x, y) => {
@@ -183,63 +186,88 @@ export class Arena {
     });
     const hull = pixelTexture(N, [104, 60, 70], (x, y) => (x % 32 < 1 || y % 16 < 1 ? 0.3 : y % 16 === 1 ? 1.1 : 0.5 + big(x, y) * 0.5 + grit()));
     const mat = new THREE.MeshLambertMaterial({ map: hull, emissive: 0xffffff, emissiveMap: windows, emissiveIntensity: 1.5 });
-    const parts = [];
-    const add = (x, y, z, w, h, d) => { const g = tiledBox(w, h, d, 26); g.translate(x, y + h / 2, z); parts.push(g); };
+    const parts = [], k = radius / 58, deep = radius > 60 ? 260 : 10;
+    const far = radius > 60 ? 90 : 26; // big towers get big windows, or they sparkle
+    const add = (x, y, z, w, h, d) => { const g = tiledBox(w, h, d, far); g.translate(cx + x, y + h / 2, cz + z); parts.push(g); };
     for (let ring = 0; ring < 3; ring++) {
-      const n = 16 + ring * 6, r = 58 + ring * 44;
+      const n = 16 + ring * 6, r = radius + ring * 44 * Math.min(k, 1.6);
       for (let i = 0; i < n; i++) {
-        const a = (i + rand() * 0.5) / n * Math.PI * 2;
-        const w = 14 + rand() * 20;
-        add(Math.cos(a) * r, -10, Math.sin(a) * r, w, 110 + ring * 130 + rand() * 130, 14 + rand() * 20);
+        const a = (i + rand() * 0.5) / n * Math.PI * 2, w = (14 + rand() * 20) * k;
+        add(Math.cos(a) * r, -deep, Math.sin(a) * r, w, deep + 110 + ring * 130 + rand() * 130, (14 + rand() * 20) * k);
       }
     }
     // bridges crossing the shaft overhead
     for (let i = 0; i < 13; i++) {
-      const y = 62 + i * 26 + rand() * 10, off = (rand() - 0.5) * 60, w = 5 + rand() * 9;
-      if (i % 2) add(off, y, 0, w, 4 + rand() * 5, 260); else add(0, y, off, 260, 4 + rand() * 5, w);
+      const y = 62 + (deep > 10 ? 60 : 0) + i * 26 + rand() * 10, off = (rand() - 0.5) * 60 * k, w = 5 + rand() * 9;
+      if (i % 2) add(off, y, 0, w, 4 + rand() * 5, 260 * k); else add(0, y, off, 260 * k, 4 + rand() * 5, w);
     }
+    for (const [x0, x1, z0, z1, top] of columns) { const g = tiledBox(x1 - x0, 240, z1 - z0, 26); g.translate((x0 + x1) / 2, top - 120, (z0 + z1) / 2); parts.push(g); }
     this.scene.add(new THREE.Mesh(mergeGeometries(parts), mat));
     // the far-off light he is climbing towards
-    const top = new THREE.Mesh(new THREE.CircleGeometry(70, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.5), fog: false }));
-    top.position.y = 520; top.rotation.x = Math.PI / 2;
+    const top = new THREE.Mesh(new THREE.CircleGeometry(70 * k, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.5), fog: false }));
+    top.position.set(cx, 520, cz); top.rotation.x = Math.PI / 2;
     this.scene.add(top);
   }
 
   buildLights() {
     this.scene.background = new THREE.Color(0x4a0c0a);
     this.scene.fog = new THREE.FogExp2(0x4a100c, 0.0062);
-    this.scene.add(new THREE.HemisphereLight(0xffc8b4, 0x4a4470, 2.0));
-    const sun = new THREE.DirectionalLight(0xffe6c8, 3.4);
-    sun.position.set(14, 60, 9);
+    this.sky = new THREE.HemisphereLight(0xffc8b4, 0x4a4470, 2.0);
+    this.scene.add(this.sky);
+    const sun = this.sun = new THREE.DirectionalLight(0xffe6c8, 3.4);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     const c = sun.shadow.camera;
-    c.left = c.bottom = -36; c.right = c.top = 36; c.near = 5; c.far = 90;
+    c.left = c.bottom = -36; c.right = c.top = 36; c.near = 5; c.far = 110;
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
-    this.scene.add(sun);
+    this.scene.add(sun, sun.target);
   }
 
-  // Doors stay open for a few seconds, and never shut on somebody.
+  // Join all the still blocks into one mesh per material. Call once, after building.
+  finish() {
+    for (const [mat, list] of this.parts) {
+      const m = new THREE.Mesh(mergeGeometries(list), mat);
+      m.castShadow = m.receiveShadow = !mat.isMeshBasicMaterial;
+      this.scene.add(m);
+    }
+    this.parts.clear();
+  }
+
+  // Enemy doors stay open for a few seconds; gates follow `want`. Neither shuts on anybody.
   openDoor(d) { if (d.openT <= 0) audio.door(d.front); d.openT = 3; }
-  update(dt, bodies) {
+  update(dt, bodies, focus) {
     for (const d of this.doors) {
-      const cx = d.panel.x0 + d.panel.x1, cz = d.panel.z0 + d.panel.z1;
-      const busy = bodies.some((b) => {
-        const out = -((b.pos.x - d.front.x) * d.n.x + (b.pos.z - d.front.z) * d.n.z);
-        return out > 0.6 && Math.hypot(b.pos.x - cx / 2, b.pos.z - cz / 2) < 7;
+      const gate = d.kind === 'gate';
+      const busy = d.open > 0.05 && bodies.some((b) => {
+        const far = Math.hypot(b.pos.x - d.x, b.pos.z - d.z);
+        if (gate) return far < 2.4 && Math.abs(b.pos.y - d.y) < 4;
+        return -((b.pos.x - d.front.x) * d.n.x + (b.pos.z - d.front.z) * d.n.z) > 0.6 && far < 7;
       });
       d.openT -= dt;
-      const goal = d.openT > 0 || (busy && d.open > 0.05) ? 1 : 0;
+      const goal = (gate ? d.want : d.openT > 0) || busy ? 1 : 0;
+      if (gate && goal !== d.goal) { if (d.goal !== undefined && Math.hypot(focus.x - d.x, focus.z - d.z) < 40) audio.door(d); d.goal = goal; }
       d.open += THREE.MathUtils.clamp(goal - d.open, -dt * 3, dt * 3);
-      d.panel.on = d.open < 0.4;
+      d.panel.on = d.open < 0.4 && !d.broken;
+      d.panel.mesh.visible = !d.broken;
       d.shake = Math.max(0, d.shake - dt * 5);
-      d.panel.mesh.position.y = DOOR_H / 2 + d.open * (DOOR_H - 0.1);
-      d.panel.mesh.position.x = cx / 2 + d.n.x * Math.sin(d.shake * 30) * d.shake * 0.06;
-      d.panel.mesh.position.z = cz / 2 + d.n.z * Math.sin(d.shake * 30) * d.shake * 0.06;
-      const open = d.open > 0.05;
+      const sh = Math.sin(d.shake * 30) * d.shake * 0.06;
+      d.panel.mesh.position.set(d.x + d.n.x * sh, d.y + d.h / 2 + d.open * (d.h - 0.1), d.z + d.n.z * sh);
+      const open = d.open > 0.05 || d.broken;
       d.lampMat.color.setRGB(open ? 2.4 : 2.6, open ? 2.4 : 0.25, open ? 2.2 : 0.1);
-      d.light.color.setHex(open ? 0xffe8d0 : 0xff3018);
+      for (const l of d.lamps) l.color = open ? 0xffe8d0 : 0xff3018;
     }
+    // hand the real lights to the nearest lamps
+    for (const l of this.lamps) l.d = Math.hypot(l.x - focus.x, (l.y - focus.y) * 1.5, l.z - focus.z);
+    const near = this.lamps.filter((l) => l.d < 60 && l.power > 0).sort((a, b) => a.d - b.d);
+    this.pool.forEach((p, i) => {
+      const l = near[i];
+      if (!l) { p.intensity = 0; return; }
+      p.position.set(l.x, l.y, l.z); p.color.setHex(l.color); p.distance = l.dist;
+      p.intensity = l.power * Math.min(1, (60 - l.d) / 12);
+    });
+    // the sun and its shadows travel with him, in whole steps so edges don't crawl
+    const sx = Math.round(focus.x / 2) * 2, sy = Math.round(focus.y / 4) * 4, sz = Math.round(focus.z / 2) * 2;
+    this.sun.position.set(sx + 14, sy + 60, sz + 9); this.sun.target.position.set(sx, sy, sz);
   }
 
   // ------------------------------------------------------------- collision
@@ -255,7 +283,7 @@ export class Arena {
       b.pos.z += b.vel.z * h;
       for (const k of this.boxes) if (k.on) this.pushOut(b, k);
       b.pos.y += b.vel.y * h;
-      let ground = 0;
+      let ground = this.base;
       for (const k of this.boxes) {
         if (!k.on) continue;
         const cx = Math.max(k.x0, Math.min(b.pos.x, k.x1)) - b.pos.x, cz = Math.max(k.z0, Math.min(b.pos.z, k.z1)) - b.pos.z;
@@ -292,7 +320,7 @@ export class Arena {
   // The nearest surface along a ray, or null. d must be a unit vector.
   raycast(o, d, max) {
     let best = max, hit = null;       // hit.box is null for the floor
-    if (d.y < -1e-6 && o.y / -d.y < best) { best = o.y / -d.y; hit = { axis: 1, s: 1 }; }
+    if (d.y < -1e-6 && o.y > this.base && (o.y - this.base) / -d.y < best) { best = (o.y - this.base) / -d.y; hit = { axis: 1, s: 1 }; }
     for (const k of this.boxes) {
       if (!k.on) continue;
       let t0 = 0, t1 = best, axis = -1;
@@ -326,15 +354,28 @@ export class Arena {
     }
     return best;
   }
+  // If a body has just run into the side of something with its top within reach
+  // (and space to stand there), how far up that top is. Otherwise 0.
+  ledge(b, nx, nz, reach) {
+    const x = b.pos.x - nx * (b.radius + 0.25), z = b.pos.z - nz * (b.radius + 0.25);
+    let up = 0;
+    for (const k of this.boxes) if (k.on && x > k.x0 && x < k.x1 && z > k.z0 && z < k.z1 && k.y1 > b.pos.y + STEP && k.y0 < b.pos.y + b.height) up = Math.max(up, k.y1 - b.pos.y);
+    return up <= reach ? up : 0;
+  }
+  // Is there room above this body to stand h tall?
+  headroom(b, h) {
+    return !this.boxes.some((k) => k.on && k.y0 < b.pos.y + h && k.y1 > b.pos.y + STEP
+      && b.pos.x > k.x0 - b.radius && b.pos.x < k.x1 + b.radius && b.pos.z > k.z0 - b.radius && b.pos.z < k.z1 + b.radius);
+  }
   canSee(a, b) {
     const d = b.clone().sub(a), len = d.length();
     return !this.raycast(a, d.divideScalar(len || 1), len);
   }
   // Can something of radius r walk this far this way along the floor?
   // `feet` is how high it is off the ground: anything lower can be flown over.
-  clear(x, z, dx, dz, dist, r, feet = 0) {
+  clear(x, z, dx, dz, dist, r, feet = 0, tall = 1.8) {
     for (const k of this.boxes) {
-      if (!k.on || k.y0 > feet + 1.8 || k.y1 < feet + STEP) continue;
+      if (!k.on || k.y0 > feet + tall || k.y1 < feet + STEP) continue;
       let t0 = 0, t1 = dist, miss = false;
       for (const [p, v, lo, hi] of [[x, dx, k.x0 - r, k.x1 + r], [z, dz, k.z0 - r, k.z1 + r]]) {
         if (Math.abs(v) < 1e-8) { if (p <= lo || p >= hi) { miss = true; break; } continue; }

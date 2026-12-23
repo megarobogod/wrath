@@ -32,7 +32,7 @@ export class Salvage {
   drop(pos, dir, count) {
     for (let i = 0; i < count; i++) {
       const m = partMesh();
-      m.position.set(pos.x, Math.max(0.5, pos.y), pos.z);
+      m.position.set(pos.x, pos.y, pos.z);
       const a = Math.random() * 6.28, s = 1.5 + Math.random() * 2.5;
       this.scene.add(m);
       this.parts.push({ m, t: 0, still: false, pulled: false, v: new THREE.Vector3(Math.cos(a) * s + dir.x * 2, 4 + Math.random() * 2.5, Math.sin(a) * s + dir.z * 2) });
@@ -64,7 +64,7 @@ export class Salvage {
           p.v.addScaledVector(hit.normal, -1.45 * p.v.dot(hit.normal)).multiplyScalar(0.75);
           if (p.v.length() < 1) p.still = true;
         } else pos.addScaledVector(p.v, dt);
-        pos.y = Math.max(0.1, pos.y);
+        pos.y = Math.max(game.arena.base + 0.1, pos.y);
         p.m.rotation.x += dt * 7; p.m.rotation.y += dt * 5;
       } else p.m.rotation.y += dt * 1.5;
       const left = SALVAGE.life - p.t;

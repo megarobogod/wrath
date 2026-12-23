@@ -5,6 +5,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Arena } from './arena.js';
+import { Endless } from './endless.js';
+import { Level1 } from './level1.js';
 import { Player } from './player.js';
 import { Enemies } from './enemies.js';
 import { Salvage } from './salvage.js';
@@ -15,6 +17,7 @@ import { audio } from './audio.js';
 import { LINES, pixelateAll, setText } from './retro.js';
 
 const TEST = location.hash.includes('test'); // #test: starts at once, no mouse capture, for automated checks
+const ENDLESS = new URLSearchParams(location.search).has('endless');
 const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------- drawing
@@ -28,6 +31,8 @@ const flashLight = new THREE.PointLight(0xffb070, 0, 16, 1.8);
 scene.add(flashLight);
 
 const arena = new Arena(scene);
+const map = ENDLESS ? new Endless(arena) : new Level1(arena);
+arena.finish();
 const fx = new FX(scene, arena);
 const player = new Player(camera);
 const enemies = new Enemies(scene);
@@ -77,7 +82,7 @@ addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- input
 const input = { keys: new Set(), pressed: new Set(), mx: 0, my: 0, fire: false };
-let state = 'title'; // title, play, paused
+let state = 'title'; // title, play, paused, won
 const locked = () => document.pointerLockElement === canvas;
 const letGo = () => { input.keys.clear(); input.fire = false; };
 function lock() {
@@ -98,6 +103,7 @@ addEventListener('mousemove', (e) => {
   input.mx += e.movementX; input.my += e.movementY;
 });
 addEventListener('mousedown', (e) => {
+  if (state === 'won' && performance.now() > wonAt + 1200) { $('end').classList.add('hidden'); state = 'play'; hud.show(true); map.stage = 0; restart(true); lock(); return; }
   if (state !== 'play') return;
   if (!locked()) lock(); // the browser can refuse the first time, so any click asks again
   if (player.dead) { if (player.deadT > 1) restart(); return; }
@@ -109,32 +115,42 @@ addEventListener('mouseup', (e) => { if (e.button === 0) input.fire = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('blur', letGo);
 $('overlay').addEventListener('click', begin);
+$('mode').addEventListener('click', (e) => { e.stopPropagation(); location.search = ENDLESS ? '' : '?endless'; });
 $('pause').addEventListener('click', lock);
 document.addEventListener('pointerlockchange', () => {
   if (locked() && state === 'paused') { state = 'play'; $('pause').classList.add('hidden'); }
-  else if (!locked() && state === 'play' && !TEST) { state = 'paused'; $('pause').classList.remove('hidden'); letGo(); }
+  else if (!locked() && state === 'play' && !TEST) { state = 'paused'; audio.hush(); $('pause').classList.remove('hidden'); letGo(); }
 });
 
 // ---------------------------------------------------------------- the game
-let flashT = 0, flashPower = 0;
+let flashT = 0, flashPower = 0, wonAt = 0;
 const game = {
-  scene, arena, fx, player, enemies, salvage, hud, input, vm, renderer, composer,
+  scene, arena, map, fx, player, enemies, salvage, hud, input, vm, renderer, composer,
   hitstop: 0, time: 0,
   flash(pos, colour, power) { flashLight.position.copy(pos); flashLight.color.setHex(colour); flashPower = power; flashT = 0.07; },
+  // the end of the level
+  win() {
+    if (state !== 'play') return;
+    state = 'won'; wonAt = performance.now(); letGo(); hud.show(false);
+    setText($('endTime'), 'TIME ' + clock(game.time)); setText($('endKills'), enemies.kills + ' DESTROYED'); setText($('endDeaths'), map.deaths + ' TIMES OFFLINE');
+    $('end').classList.remove('hidden');
+  },
 };
+enemies.game = game;
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function begin() {
   if (state !== 'title') return;
   if (!TEST) audio.init();
   state = 'play';
-  $('overlay').classList.add('hidden');
+  $('overlay').classList.add('hidden'); $('story').classList.remove('hidden');
   hud.show(true);
   lock();
 }
-function restart() {
+function restart(fresh) {
   $('dead').classList.add('hidden'); $('crosshair').classList.remove('hidden');
   letGo();
-  player.reset(); enemies.reset(); salvage.clear(); fx.clearSplats();
-  game.time = 0; game.hitstop = 0;
+  if (!fresh && map.deaths !== undefined) map.deaths++;
+  map.respawn(game, fresh); game.hitstop = 0;
 }
 
 function step(real) {
@@ -142,10 +158,11 @@ function step(real) {
   let dt = real;
   if (game.hitstop > 0) { game.hitstop -= real; dt = real * 0.05; }
   if (player.dead) { player.view(dt); if (!shown && player.deadT > 0.7) showDead(); } else { shown = false; game.time += dt; player.update(dt, input, game); }
+  map.update(dt, game);
   enemies.update(dt, game);
-  arena.update(dt, [player.body, ...enemies.list.map((e) => e.body)]);
+  arena.update(dt, [player.body, ...enemies.list.map((e) => e.body)], player.body.pos);
   salvage.update(dt, game);
-  fx.update(dt);
+  fx.update(dt, player.groundY);
   vm.update(dt, player);
   hud.update(real, player, enemies.list.length);
   audio.listen(player.body.pos, player.yaw);
@@ -158,8 +175,7 @@ let shown = false;
 function showDead() {
   shown = true;
   $('dead').classList.remove('hidden'); $('crosshair').classList.add('hidden');
-  const s = Math.floor(game.time);
-  setText($('deadStats'), `${enemies.kills} DESTROYED   ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  setText($('deadStats'), `${enemies.kills} DESTROYED   ${clock(game.time)}`);
   setText($('deadSub'), 'Click to restart');
 }
 
@@ -170,13 +186,17 @@ function frame(now) {
   if (state === 'play' && !game.freeze && dt > 0) { if (dt > 1 / 45) { step(dt / 2); step(dt / 2); } else step(dt); }
   composer.render();
 }
+map.respawn(game, true);
 step(0.001);
+if (!ENDLESS) hud.show(false);
 setText($('startText'), 'CLICK TO BEGIN');
 requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------- for testing
 window.game = Object.assign(game, {
   begin, restart, step,
+  // jump to a stage of the level
+  to(stage) { map.stage = stage; map.respawn(game); },
   run(seconds, each) { for (let t = 0; t < seconds; t += 1 / 60) { if (each) each(); step(1 / 60); } },
   draw: () => composer.render(),
 });

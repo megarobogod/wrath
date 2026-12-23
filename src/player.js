@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { audio } from './audio.js';
 import { COL } from './fx.js';
-import { HALF } from './arena.js';
 
 // ---------- tuning ----------
 export const MOVE = {
@@ -11,6 +10,7 @@ export const MOVE = {
   carry: 9,                            // speed above sprint bleeds off this gently (m/s per second)
   airAccel: 42,
   jump: 8.2, gravity: 22,
+  vault: 1.5,                          // he pulls himself over ledges up to this far above his feet
   slideSpeed: 19.5, slideDrag: 6, slideEnd: 7, slideWait: 0.7,
   slideSteer: 1.6,
   eye: 1.72, slideEye: 0.78, height: 1.9, slideHeight: 0.95, radius: 0.42,
@@ -47,19 +47,19 @@ export class Player {
   constructor(camera) {
     this.camera = camera; camera.rotation.order = 'YXZ';
     this.body = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: MOVE.radius, height: MOVE.height, onGround: true };
-    this.maxHp = HP;
+    this.maxHp = HP; this.hasFist = this.hasGun = true;
     this.reset();
   }
-  reset() {
-    this.body.pos.set(0, 0, 8); this.body.vel.set(0, 0, 0); this.body.height = MOVE.height;
-    this.yaw = 0; this.pitch = 0; this.hp = HP; this.dead = false; this.deadT = 0;
+  reset(at = { x: 0, y: 0, z: 8, yaw: 0 }) {
+    this.body.pos.set(at.x, at.y, at.z); this.groundY = at.y; this.body.vel.set(0, 0, 0); this.body.height = MOVE.height;
+    this.yaw = at.yaw; this.pitch = 0; this.hp = HP; this.dead = false; this.deadT = 0;
     this.speed = 0; this.sliding = false; this.slideWait = 0; this.eye = MOVE.eye;
     this.coyote = 0; this.jumpBuf = 0; this.slideBuf = 0; this.bob = 0; this.roll = 0;
     this.dip = 0; this.recoil = 0; this.shake = 0; this.fovKick = 0; this.hurtFlash = 0; this.healFlash = 0;
     this.shells = SHOTGUN.shells; this.gunT = 0; this.reloadT = 0; this.shots = 0;
     this.punchT = -1; this.fistWait = 0; this.punchHit = false; this.punchBuf = 0; this.lungeT = 0; this.target = null;
     this.hurtAngle = 0; this.hurtT = 0;
-    this.wall = null; this.lastWall = null;
+    this.wall = null; this.lastWall = null; this.vault = null;
   }
   get eyePos() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.eye, this.body.pos.z); }
   get chest() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.body.height * 0.62, this.body.pos.z); }
@@ -69,8 +69,8 @@ export class Player {
     this.yaw -= input.mx * MOVE.sensitivity;
     this.pitch = clamp(this.pitch - input.my * MOVE.sensitivity, -1.5, 1.5);
     this.move(dt, input, game);
-    this.fist(dt, input, game);
-    this.shotgun(dt, input, game);
+    if (this.hasFist) this.fist(dt, input, game);
+    if (this.hasGun) this.shotgun(dt, input, game);
     this.view(dt, game);
   }
 
@@ -98,7 +98,7 @@ export class Player {
       audio.slide(); this.fovKick = Math.max(this.fovKick, 5);
     }
     if (this.sliding && (!k.has('KeyC') || sp < MOVE.slideEnd)) { this.sliding = false; this.slideWait = MOVE.slideWait; }
-    b.height = this.sliding ? MOVE.slideHeight : MOVE.height;
+    b.height = this.sliding || !game.arena.headroom(b, MOVE.height) ? MOVE.slideHeight : MOVE.height; // stays down under low beams
 
     this.wallRun(dt, wx, wz, moving, game);
     if (this.wall) {
@@ -136,10 +136,23 @@ export class Player {
       audio.jump();
     }
     const fall = -v.y, was = b.onGround;
+    const vx = v.x, vz = v.z;
     game.arena.moveBody(b, dt, this.wall ? WALLRUN.gravity : MOVE.gravity);
-    if (b.onGround) this.lastWall = null; // landing lets him use the same wall again
-    if (b.pos.y > 4.3) { // above the doors nothing can carry him out over the walls
-      const m = HALF - b.radius;
+    // vault: in the air, running into the side of something he can nearly reach the top of
+    if (b.hit && !b.onGround && moving && v.y < 5 && wx * b.hit.nx + wz * b.hit.nz < -0.3) {
+      const up = game.arena.ledge(b, b.hit.nx, b.hit.nz, MOVE.vault);
+      if (up) {
+        v.y = Math.sqrt(2 * MOVE.gravity * (up + 0.12)); this.wall = null; this.lungeT = 0;
+        this.vault = { x: vx, z: vz, y: b.pos.y + up, t: 0.45 }; audio.step(1); this.dip = 0.12;
+      }
+    }
+    if (this.vault) { // give him his speed back once his feet clear the edge
+      const q = this.vault; q.t -= dt;
+      if (b.pos.y > q.y - 0.3) { const s = Math.max(1, 7 / (Math.hypot(q.x, q.z) || 7)); v.x = q.x * s; v.z = q.z * s; this.vault = null; } else if (q.t < 0) this.vault = null;
+    }
+    if (b.onGround) { this.lastWall = null; this.groundY = b.pos.y; } // landing lets him use the same wall again
+    if (b.pos.y > game.arena.lid) { // endless mode: nothing can carry him out over the walls
+      const m = game.arena.limit - b.radius;
       b.pos.x = clamp(b.pos.x, -m, m); b.pos.z = clamp(b.pos.z, -m, m);
     }
     if (b.onGround && !was && fall > 3) { this.dip = Math.min(0.32, fall * 0.024); audio.land(Math.min(1, fall / 11)); game.fx.puff(b.pos, 4, 0.35); }
@@ -157,7 +170,7 @@ export class Player {
   wallRun(dt, wx, wz, moving, game) {
     const b = this.body, v = b.vel, w = WALLRUN;
     if (!this.wall) {
-      if (b.onGround || this.sliding || this.lungeT > 0 || !moving || b.pos.y < 0.25 || b.pos.y > w.maxHeight || v.y < -13) return;
+      if (b.onGround || this.sliding || this.lungeT > 0 || !moving || b.pos.y < this.groundY + 0.25 && v.y > 0 || b.pos.y > this.groundY + w.maxHeight || v.y < -13) return;
       const near = game.arena.wallNear(b.pos, w.reach);
       const last = this.lastWall;
       if (!near || (last && last.nx === near.nx && last.nz === near.nz && Math.abs(last.plane - near.plane) < 1)) return; // a door counts as its wall
@@ -231,8 +244,8 @@ export class Player {
     const aim = this.aim; let killed = false;
     for (const e of hits) {
       const dir = new THREE.Vector3(aim.x, Math.max(0, aim.y), aim.z).normalize();
-      const at = new THREE.Vector3(e.pos.x, e.pos.y + (e.flies ? 0.4 : 1.25), e.pos.z).addScaledVector(dir, -0.3);
-      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); if (!e.flies) { game.fx.blood(at, dir, 30, 8); game.fx.splatter(at, dir, 5, 0.9); }
+      const at = new THREE.Vector3(e.pos.x, e.pos.y + e.mid, e.pos.z).addScaledVector(dir, -0.3);
+      game.fx.sparks(at, dir, 26, 9, COL.hot, 0.06); game.fx.ring(at, dir, 1.9); if (!e.machine) { game.fx.blood(at, dir, 30, 8); game.fx.splatter(at, dir, 5, 0.9); }
       if (e.damage(this.power, 'fist', dir, game)) killed = true;
     }
     game.hitstop = killed ? FIST.killstop : FIST.hitstop;
@@ -242,10 +255,11 @@ export class Player {
     audio.punch(killed); game.hud.hit(killed);
   }
   hitWall(game) {
-    const aim = this.aim, h = game.arena.raycast(this.eyePos, aim, 2.6);
+    const aim = this.aim, h = game.arena.raycast(this.eyePos, aim, 3.4);
     if (!h) return;
     this.punchHit = true;
     const at = this.eyePos.addScaledVector(aim, h.dist);
+    if (game.map.punched) game.map.punched(h.box, at, aim, game);
     game.fx.sparks(at, h.normal, 14, 5); game.fx.puff(at, 7, 0.4);
     this.shake = Math.max(this.shake, 0.4); game.hitstop = 0.03;
     audio.punchWall();
@@ -275,7 +289,7 @@ export class Player {
       if (hit) {
         const fall = clamp(1 - (dist - w.falloff[0]) / (w.falloff[1] - w.falloff[0]) * 0.8, 0.2, 1);
         dealt.set(hit, (dealt.get(hit) || 0) + w.damage * fall * (head ? w.head : 1));
-        game.fx.sparks(at, d.clone().negate(), 3, 4); if (hit.flies) continue; game.fx.blood(at, d, 5); if (Math.random() < 0.4) game.fx.splatter(at, d, 1, 0.8);
+        game.fx.sparks(at, d.clone().negate(), 3, 4); if (hit.machine) continue; game.fx.blood(at, d, 5); if (Math.random() < 0.4) game.fx.splatter(at, d, 1, 0.8);
       } else if (wall) { game.fx.sparks(at, wall.normal, 3, 3); game.fx.puff(at, 1, 0.22); }
     }
     let killed = false;
@@ -309,7 +323,7 @@ export class Player {
       b.vel.multiplyScalar(Math.exp(-dt * 4));
       this.eye += (0.3 - this.eye) * ease(4); this.roll += (0.5 - this.roll) * ease(3);
     } else {
-      this.eye += ((this.sliding ? MOVE.slideEye : MOVE.eye) - this.eye) * ease(18);
+      this.eye += ((b.height < 1 ? MOVE.slideEye : MOVE.eye) - this.eye) * ease(18);
       // on a wall he leans away from it
       const lean = this.wall ? -(this.wall.nx * Math.cos(this.yaw) - this.wall.nz * Math.sin(this.yaw)) * WALLRUN.tilt : 0;
       this.roll += ((this.sliding ? 0.045 : 0) - (this.strafe || 0) * 0.018 + lean - this.roll) * ease(12);
