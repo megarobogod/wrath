@@ -30,6 +30,7 @@ export const FEAR = {                  // none of this applies until it has SEEN
 export const GUN = { gap: [1.5, 3.2], tell: 0.45, burst: 3, burstGap: 0.12, speed: 36, damage: 8, spread: 0.022, attackers: 3 };
 export const DRONE = {
   hp: 50, radius: 0.45, height: 0.8,
+  hit: 0.74,                                    // how close a shot has to pass: bigger than it looks, to be kind
   speed: 9, orbit: [8, 14], hover: [2.7, 3.7],  // metres from him, metres up
   gap: [1.6, 3], tell: 0.75, lock: 0.22,        // the beam follows him, then locks for the last moment
   shotSpeed: 60, damage: 14,
@@ -402,7 +403,7 @@ export class Drone {
   get pos() { return this.body.pos; }
   get eye() { return new THREE.Vector3(this.pos.x, this.pos.y + 0.4, this.pos.z); }
   hitTest(o, d, max) {
-    const c = this.eye.sub(o), t = c.dot(d), q = c.lengthSq() - t * t, r = 0.5;
+    const c = this.eye.sub(o), t = c.dot(d), q = c.lengthSq() - t * t, r = DRONE.hit;
     if (t < 0 || q > r * r) return null;
     const dist = Math.max(0, t - Math.sqrt(r * r - q));
     return dist < max ? { dist, head: false } : null;

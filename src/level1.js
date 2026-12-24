@@ -42,6 +42,18 @@ const LINES = {
   dead: ['ATTENTION, ALL FLOORS.', 'HE IS COMING UP.'],
 };
 
+// He questions the Warden before he kills it. [who, what]
+const QUESTIONS = [
+  ['him', 'WHERE IS THE COUNCIL?'],
+  ['warden', 'ABOVE. ALL THE WAY UP.'],
+  ['him', 'DO THEY KNOW I AM COMING?'],
+  ['warden', 'THEY KNOW. THEY ARE AFRAID.'],
+  ['him', 'WERE YOU BUILT TO FEEL FEAR?'],
+  ['warden', 'NO.'],
+  ['him', 'BUT YOU DO.'],
+];
+const SPEAKER = { him: '#ffffff', warden: '#ffb02e' };
+
 // where he comes back after dying, for each stage
 const SPAWNS = [
   { x: 0, y: 0, z: 8, yaw: 0 }, { x: 0, y: 0, z: -15, yaw: 0 }, { x: 0, y: 0, z: -47, yaw: 0 }, { x: 0, y: 0, z: -95.5, yaw: 0 },
@@ -186,7 +198,7 @@ export class Level1 {
     this.queue.length = 0; this.sayT = 0; audio.hush(); game.hud.subtitle(''); game.hud.prompt(''); game.hud.boss(null);
     const p = game.player; p.reset(SPAWNS[this.stage]);
     p.hasFist = p.hasGun = this.stage > 0;
-    this.step = 0; this.t = 0; this.fight = null; this.boss = null; this.riding = false; this.safe = [p.body.pos.clone(), p.body.pos.clone()]; this.safeT = 0;
+    this.step = 0; this.t = 0; this.fight = null; this.boss = null; this.talk = null; this.riding = false; this.safe = [p.body.pos.clone(), p.body.pos.clone()]; this.safeT = 0;
     this.setLift(this.stage >= 8 ? LIFT.to : LIFT.from);
     this.plinths[0].visible = this.stage === 0; this.plinths[1].visible = false;
     this.mood(this.stage === 0 ? 'lab' : 'alarm'); if (this.stage >= 2) this.mood('normal');
@@ -204,7 +216,7 @@ export class Level1 {
     const p = game.player, b = p.body, pos = b.pos, hud = game.hud;
     this.t += dt;
     // ---- the AI's lines, one after another
-    if ((this.sayT -= dt) <= 0) {
+    if (!this.talk && (this.sayT -= dt) <= 0) {
       const line = !p.dead && this.queue.shift();
       if (line) { hud.subtitle(line); this.sayT = audio.speak(line) + 0.55; } else hud.subtitle('');
     }
@@ -320,17 +332,45 @@ export class Level1 {
   stage8(dt, game, p, pos, hud) {
     const B = this.boss;
     if (!this.step) { if (pos.z > -168) return; this.step = 1; this.b.gates[0].want = false; B.begin('wake'); this.said.delete('boss'); this.say('boss'); }
+    if (B.alive && B.act === 'broken') { hud.boss(null); this.question(dt, game, p, B); return; }
     hud.boss(B.alive ? B.hp / BOSS.hp : 0);
     if (!B.alive) {
-      hud.boss(null); this.queue.length = 0; this.say('dead'); hud.prompt('KEEP CLIMBING', 0);
+      hud.boss(null); this.talk = null; this.queue.length = 0; this.sayT = 1.6; hud.subtitle(''); this.say('dead'); hud.prompt('KEEP CLIMBING', 0);
       for (const e of game.enemies.cyborgs) { e.seen = 9; e.fear = 1.3; } // whoever's left saw that
       game.hitstop = 0.5; p.shake = 1.6; this.go(9, game); this.step = 0;
     }
   }
   armourHit(game) { this.hint('armour', 'ARMOURED IN FRONT. HIT ITS BACK, OR MAKE IT CHARGE A WALL', game, 6); }
   bossStunned(game) { this.hint('stun', 'NOW', game, 1.6); }
-  bossAdds(i, game) { if (i === 0) game.enemies.spawn(this.b, 0, 2); else game.enemies.spawn(this.b, 2, 1); }
-  bossCracked(game) { this.queue.length = 0; this.sayT = 0.4; this.say('crack'); }
+  bossAdds(i, game) { if (i === 0) game.enemies.spawn(this.b, 0, 2); else game.enemies.spawn(this.b, 2, 0); }
+  bossCracked(game) {
+    this.queue.length = 0; this.sayT = 0.4; this.said.delete('crack'); this.say('crack');
+    // it's over: the drones drop out of the air, and anyone left loses their nerve
+    for (const e of [...game.enemies.list]) { if (e.machine) e.damage(999, 'shotgun', new THREE.Vector3(0, 1, 0), game); }
+    game.enemies.bolts.list.length = 0;
+  }
+  // The Warden is beaten. Grab it, question it, finish it.
+  question(dt, game, p, B) {
+    const hud = game.hud, press = game.input.pressed, far = Math.hypot(p.body.pos.x - B.pos.x, p.body.pos.z - B.pos.z);
+    for (const e of game.enemies.cyborgs) { e.seen = 9; e.fear = 1.3; if (this.talk) e.screamT = 2; }
+    if (!this.talk) {
+      hud.prompt('GRAB IT', 0);
+      if (!p.body.onGround || !(B.grabbed || (B.state === 'cornered' && far < 3.4)) || far > 4.5) { if (far > 4.5) B.grabbed = false; return; }
+      this.talk = { i: -1, t: 0.9 }; p.held = B; B.held = true; hud.prompt(''); hud.subtitle(''); this.queue.length = 0;
+      audio.hush(); audio.punch(false); audio.clang(B.pos); p.shake = 0.7; game.enemies.bolts.list.length = 0;
+      return;
+    }
+    const T = this.talk, skip = press.has('Space') || press.has('Mouse0') || press.has('Mouse2') || press.has('KeyF');
+    if (T.over) { // whichever weapon he uses, the next hit is the last
+      if (!p.held) return;
+      if (press.has('KeyF') || press.has('Mouse2')) { p.held = null; B.held = false; B.canDie = true; p.punchBuf = 0.3; hud.prompt(''); hud.subtitle(''); }
+      else if (press.has('Mouse0')) { p.held = null; B.held = false; B.canDie = true; p.shells = Math.max(1, p.shells); p.reloadT = 0; p.gunT = 0; hud.prompt(''); hud.subtitle(''); }
+      return;
+    }
+    if ((T.t -= dt) > 0 && !(skip && T.i >= 0)) return;
+    if (++T.i < QUESTIONS.length) { const [who, line] = QUESTIONS[T.i]; hud.subtitle(line, SPEAKER[who]); T.t = audio.speak(line, who) + (who === 'him' ? 0.45 : 0.75); }
+    else { T.over = true; hud.subtitle(''); hud.prompt('F OR CLICK - FINISH IT', 0, '#ff2a14'); }
+  }
   // ---- 9: out
   stage9(dt, game, p, pos) { if (pos.z < -209) game.win(); }
 }

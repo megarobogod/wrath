@@ -9,6 +9,8 @@ export function run(game, { from = 0, limit = 420, god = false, until = 10 } = {
   const oldWin = game.win; game.win = () => { won = true; };
   const look = (x, y, z) => { const e = P.eyePos, dx = x - e.x, dy = y - e.y, dz = z - e.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); return Math.hypot(dx, dz); };
   const to = (x, z, sprint = true) => { const d = look(x, P.eyePos.y, z); if (d > 0.4) { K.add('KeyW'); if (sprint) K.add('ShiftLeft'); } return d; };
+  // line up with a doorway in a wall at z before walking through it
+  const door = (x, z, on) => { if (Math.abs(B.pos.x - x) > 1 && B.pos.z < z + 3 && B.pos.z > z - 1) to(x, z + 3.5); else if (Math.abs(B.pos.x - x) > 1.2 && B.pos.z >= z + 3) to(x, z + 3); else to(x, on); };
   const jump = () => { if (B.onGround) press('Space'); };
   const fight = () => {
     const list = game.enemies.list; if (!list.length) return false;
@@ -59,7 +61,7 @@ export function run(game, { from = 0, limit = 420, god = false, until = 10 } = {
     3() {
       const p = B.pos;
       if (game.enemies.list.length && B.onGround && p.y > 5) { const e = game.enemies.list[0]; if (e.eye.distanceTo(P.eyePos) < 11) { look(e.eye.x, e.eye.y, e.eye.z); game.input.fire = true; } }
-      if (p.y < 5.5) { if (B.onGround) to(p.z > -93.5 ? 0 : -6, p.z > -93.5 ? -96 : -97); else to(-6, -103); }
+      if (p.y < 5.5) { if (B.onGround) { if (p.z > -94) door(0, -92, -96); else to(-6, -97); } else to(-6, -103); }
       else if (p.y < 12) {
         if (p.x < 3.5 && p.y < 7.8 && (B.onGround || phase === 1)) { const d = to(6.5, -110); if (p.x > -4.2 && p.x < -2.5) { jump(); phase = 1; } }
         else if (B.onGround) { phase = 0; to(6.5, -109); } else to(6, -103);
@@ -77,14 +79,15 @@ export function run(game, { from = 0, limit = 420, god = false, until = 10 } = {
       if ((p.x > 15.4 && p.x < 17) || (p.x > 44.4 && p.x < 46)) jump();
     },
     6() { if (!M.fight) to(84, -128); else if (!parts()) fight(); },
-    7() { const p = B.pos; if (M.riding) return; if (p.z > -140 && Math.abs(p.x - 99) < 8 && p.z > -136) to(p.x > 99 ? 106 : 92, -138); else if (p.z > -149) to(99, -149.5); else to(99, -157); },
+    7() { const p = B.pos; if (M.riding) return; if (p.z > -140 && Math.abs(p.x - 99) < 8 && p.z > -136) to(p.x > 99 ? 106 : 92, -138); else door(99, -150, -157); },
     8() { if (!M.step) to(99, -171); else if (!parts() || M.boss.act === 'stunned') fight(); },
-    9() { const p = B.pos; if (p.z > -202) to(99, -203); else to(99, -215); },
+    9() { door(99, -204, -215); },
   };
   while (t < limit && !won && M.stage < until) {
     t += 1 / 60; K.clear(); game.input.fire = false;
     if (god) P.hp = Math.max(P.hp, 60);
-    if (!P.dead) { steps[M.stage](); if (K.has('KeyW') && P.speed < 2.5 && B.onGround && t % 0.5 < 0.02) { press('Space'); if (t % 2 < 1) K.add(strafe === 'KeyA' ? 'KeyA' : 'KeyD'); } }
+    if (M.talk && P.held) { if (M.talk.over) press('KeyF'); else if (t % 0.4 < 0.017) press('Space'); }
+    else if (!P.dead) { steps[M.stage](); if (K.has('KeyW') && P.speed < 2.5 && B.onGround && t % 0.5 < 0.02) { press('Space'); if (t % 2 < 1) K.add(strafe === 'KeyA' ? 'KeyA' : 'KeyD'); } }
     game.step(1 / 60);
     minHp = Math.min(minHp, P.hp);
     if (P.dead && P.deadT > 1) { deaths++; log.push(`  died in stage ${M.stage} at ${t.toFixed(0)}s` + (M.boss ? ` boss hp ${M.boss.hp | 0}` : '')); game.restart(); phase = 0; if (deaths > 6) break; }

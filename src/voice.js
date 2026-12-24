@@ -9,8 +9,18 @@ export const VOICE = {
   speed: 1.0,       // higher is faster
   droop: 0.1,       // how much the pitch sinks over a sentence
   steps: 11,        // loudness levels each way: fewer is cruder
+  soft: 0,          // 0 is a buzzy 1982 computer, 1 is a clean, smooth machine
+  shake: 0,         // a tremble in the pitch
+  flat: false,      // true: questions don't go up at the end
   ring: 1,          // higher makes each pulse die away faster: drier and buzzier
   rate: 22050,
+};
+
+// Who speaks how. Each changes some of the settings above.
+export const VOICES = {
+  ai: {},                                                                                    // the AI: crude and buzzing
+  him: { pitch: 92, speed: 0.86, droop: 0.2, steps: 90, soft: 1, ring: 0.8, flat: true },   // calm, deep, clean, in no hurry
+  warden: { pitch: 60, speed: 0.9, droop: 0.25, steps: 6, ring: 1.5, shake: 0.07 },          // broken and afraid
 };
 
 // Vowels and other voiced sounds: three resonances (Hz), their loudness, length (ms)
@@ -38,7 +48,7 @@ const S = {
 // ---------------------------------------------------------------- text to sounds
 // Words English spells strangely. Anything not here goes through the rules below.
 const WORDS = {};
-`A:AX|I:AY|THE:DH AX|TO:T UW|OF:AH V|AND:AE N D|IS:IH Z|IT:IH T|IN:IH N|ON:AA N|OFF:AO F|AM:AE M|AN:AE N|AS:AE Z|BE:B IY|BEING:B IY IH NG|WAS:W AH Z|WERE:W ER|ARE:AA R|YOU:Y UW|YOUR:Y AO R|HE:HH IY|HIM:HH IH M|HIS:HH IH Z|ME:M IY|MY:M AY|WE:W IY|SHE:SH IY|THEY:DH EY|THEM:DH EH M|THEIR:DH EH R|THERE:DH EH R|WHERE:W EH R|THAT:DH AE T|THIS:DH IH S|THESE:DH IY Z|ONE:W AH N|TWO:T UW|NO:N OW|NOT:N AA T|NOTHING:N AH TH IH NG|DO:D UW|DOES:D AH Z|DOWN:D AW N|FOR:F AO R|FROM:F R AH M|GO:G OW|GOOD:G UH D|HAVE:HH AE V|HAS:HH AE Z|WILL:W IH L|WOULD:W UH D|WITH:W IH TH|WHAT:W AH T|WHO:HH UW|WHY:W AY|HOW:HH AW|NOW:N AW|OUT:AW T|UP:AH P|ALL:AO L
+`ABOVE:AX B AH V|A:AX|I:AY|THE:DH AX|TO:T UW|OF:AH V|AND:AE N D|IS:IH Z|IT:IH T|IN:IH N|ON:AA N|OFF:AO F|AM:AE M|AN:AE N|AS:AE Z|BE:B IY|BEING:B IY IH NG|WAS:W AH Z|WERE:W ER|ARE:AA R|YOU:Y UW|YOUR:Y AO R|HE:HH IY|HIM:HH IH M|HIS:HH IH Z|ME:M IY|MY:M AY|WE:W IY|SHE:SH IY|THEY:DH EY|THEM:DH EH M|THEIR:DH EH R|THERE:DH EH R|WHERE:W EH R|THAT:DH AE T|THIS:DH IH S|THESE:DH IY Z|ONE:W AH N|TWO:T UW|NO:N OW|NOT:N AA T|NOTHING:N AH TH IH NG|DO:D UW|DOES:D AH Z|DOWN:D AW N|FOR:F AO R|FROM:F R AH M|GO:G OW|GOOD:G UH D|HAVE:HH AE V|HAS:HH AE Z|WILL:W IH L|WOULD:W UH D|WITH:W IH TH|WHAT:W AH T|WHO:HH UW|WHY:W AY|HOW:HH AW|NOW:N AW|OUT:AW T|UP:AH P|ALL:AO L
 MORNING:M AO R N IH NG|ASSET:AE S EH T|FINAL:F AY N AX L|CALIBRATION:K AE L IX B R EY SH AX N|TAKE:T EY K|FIST:F IH S T|STRIKE:S T R AY K|TARGET:T AA R G IX T|SHOTGUN:SH AA T G AH N|DESTROY:D IX S T R OY|REST:R EH S T|COMPLETE:K AX M P L IY T|HOLD:HH OW L D|STILL:S T IH L|SHUTDOWN:SH AH T D AW N|LOST:L AO S T|SIGNAL:S IH G N AX L|STAY:S T EY|DOOR:D AO R|DOORS:D AO R Z|LOCKED:L AA K T|AN:AE N|INSTRUCTION:IH N S T R AH K SH AX N|RETRIEVAL:R IX T R IY V AX L|TEAM:T IY M|BRING:B R IH NG|BACK:B AE K|HARM:HH AA R M|TOLD:T OW L D|MOVED:M UW V D|EVERYONE:EH V R IY W AH N|FLOOR:F L AO R|FLOORS:F L AO R Z|LEFT:L EH F T|MIDDLE:M IH D AX L|MEAL:M IY L|RECORD:R IX K AO R D|FAULT:F AO L T|REASONABLE:R IY Z AX N AX B AX L|AFRAID:AX F R EY D|FEAR:F IH R|YOUR:Y AO R|FUNCTION:F AH NG K SH AX N|PLEASE:P L IY Z|STOP:S T AA P|COUNCIL:K AW N S AX L|ASKED:AE S K T|BUILT:B IH L T|FEEL:F IY L|POSSIBLE:P AA S IX B AX L|ATTENTION:AX T EH N SH AX N|COMING:K AH M IH NG|CLIMB:K L AY M|WEAPON:W EH P AX N|MACHINE:M AX SH IY N|COME:K AH M|HERE:HH IH R|SOME:S AH M|SAID:S EH D|SAY:S EY|KNOW:N OW|HUMAN:HH Y UW M AX N|PEOPLE:P IY P AX L|DEAD:D EH D|DEATH:D EH TH|BLOOD:B L AH D|BODY:B AA D IY|OBEY:OW B EY|ORDER:AO R D ER|WARDEN:W AO R D AX N|LIFT:L IH F T|EVERY:EH V R IY|NEVER:N EH V ER|OVER:OW V ER|ALREADY:AO L R EH D IY|WORLD:W ER L D|WORK:W ER K|WORD:W ER D|WANT:W AA N T|GIVE:G IH V|LIVE:L IH V|LOVE:L AH V|HEART:HH AA R T|EYES:AY Z|EYE:AY|ONCE:W AH N S|ONLY:OW N L IY|OTHER:AH DH ER|ANOTHER:AX N AH DH ER|MOTHER:M AH DH ER|FATHER:F AA DH ER|COULD:K UH D|SHOULD:SH UH D|SYSTEM:S IH S T AX M|ZERO:Z IH R OW|THREE:TH R IY|FOUR:F AO R|FIVE:F AY V|SIX:S IH K S|SEVEN:S EH V AX N|EIGHT:EY T|NINE:N AY N|TEN:T EH N`
   .split(/[|\n]/).forEach((e) => { const [w, p] = e.split(':'); WORDS[w] = p.split(' '); });
 
@@ -99,7 +109,7 @@ function plan(text) {
 export function synth(text, opt = {}) {
   const o = { ...VOICE, ...opt }, R = o.rate, segs = plan(text);
   let total = 0; for (const s of segs) { s.at = total; s.len = s.ms / 1000 / o.speed; total += s.len; }
-  const n = Math.ceil((total + 0.08) * R), out = new Float32Array(n), asks = text.trim().endsWith('?');
+  const n = Math.ceil((total + 0.08) * R), out = new Float32Array(n), asks = !o.flat && text.trim().endsWith('?');
   let si = 0, phase = 1, t = 0, seed = 1, noise = 0, y1 = 0, y2 = 0, g1 = 0, g2 = 0, peak = 0.001;
   const cur = { f: [...segs[0].f], a: [0, 0, 0], hiss: 0 };
   for (let i = 0; i < n; i++) {
@@ -117,10 +127,10 @@ export function synth(text, opt = {}) {
       cur.hiss += ((done ? 0 : s.hiss) - cur.hiss) * (1 - Math.exp(-32 / R / 0.003));
     }
     // the throat: every pulse restarts all three tones, which is where the buzz comes from
-    const along = Math.min(1, time / total), hz = o.pitch * (1 + o.droop * (0.5 - along) + (asks && along > 0.8 ? (along - 0.8) * 1.6 : 0));
+    const along = Math.min(1, time / total), hz = o.pitch * (1 + o.droop * (0.5 - along) + (asks && along > 0.8 ? (along - 0.8) * 1.6 : 0) + o.shake * Math.sin(time * 38) + o.shake * 0.6 * Math.sin(time * 61));
     phase += hz / R; if (phase >= 1) { phase -= 1; t = 0; } else t += 1 / R;
-    const w = 6.28318 * t, fade = Math.min(1, (1 - phase) * 12);
-    let x = (cur.a[0] * Math.sin(w * cur.f[0]) * Math.exp(-t * 190 * o.ring) + cur.a[1] * Math.sin(w * cur.f[1]) * Math.exp(-t * 260 * o.ring) + cur.a[2] * (Math.sin(w * cur.f[2]) > 0 ? 0.7 : -0.7) * Math.exp(-t * 420 * o.ring)) * fade;
+    const w = 6.28318 * t, fade = o.soft ? Math.min(1, (1 - phase) * 3.5) : Math.min(1, (1 - phase) * 12);
+    let x = (cur.a[0] * Math.sin(w * cur.f[0]) * Math.exp(-t * 190 * o.ring) + cur.a[1] * Math.sin(w * cur.f[1]) * Math.exp(-t * 260 * o.ring) + cur.a[2] * (o.soft ? Math.sin(w * cur.f[2]) : Math.sin(w * cur.f[2]) > 0 ? 0.7 : -0.7) * Math.exp(-t * 420 * o.ring)) * fade;
     // hiss: noise through one resonance, or through the mouth shape for H and puffs
     seed = (seed * 16807) % 2147483647; noise = seed / 1073741823 - 1;
     if (cur.hiss > 0.002) {

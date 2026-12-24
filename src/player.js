@@ -30,6 +30,7 @@ export const FIST = {
   windup: 0.08, active: 0.16,          // the hit lands once the arm is out, 0.05 s after the windup
   cooldown: 0.62,
   reach: 2.9, lunge: 6.5, lungeSpeed: 26,
+  air: { lunge: 8, up: 4.8, cone: 0.72, reach: 3.7, tall: 2.8 }, // the same, but more forgiving, against drones
   hitstop: 0.07, killstop: 0.13,
 };
 export const SHOTGUN = {
@@ -59,19 +60,31 @@ export class Player {
     this.shells = SHOTGUN.shells; this.gunT = 0; this.reloadT = 0; this.shots = 0;
     this.punchT = -1; this.fistWait = 0; this.punchHit = false; this.punchBuf = 0; this.lungeT = 0; this.target = null;
     this.hurtAngle = 0; this.hurtT = 0;
-    this.wall = null; this.lastWall = null; this.vault = null;
+    this.wall = null; this.lastWall = null; this.vault = null; this.held = null;
   }
   get eyePos() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.eye, this.body.pos.z); }
   get chest() { return new THREE.Vector3(this.body.pos.x, this.body.pos.y + this.body.height * 0.62, this.body.pos.z); }
   get aim() { return new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
 
   update(dt, input, game) {
+    if (this.held) { this.hold(dt, game); return; }
     this.yaw -= input.mx * MOVE.sensitivity;
     this.pitch = clamp(this.pitch - input.my * MOVE.sensitivity, -1.5, 1.5);
     this.move(dt, input, game);
     if (this.hasFist) this.fist(dt, input, game);
     if (this.hasGun) this.shotgun(dt, input, game);
     this.view(dt, game);
+  }
+
+  // Holding something up by the throat: he can't move, and looks it in the eye.
+  hold(dt, game) {
+    const b = this.body, e = this.held, k = 1 - Math.exp(-dt * 9), dx = b.pos.x - e.pos.x, dz = b.pos.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
+    b.vel.set(0, 0, 0); b.height = MOVE.height; this.sliding = false; this.wall = null; this.lungeT = 0; this.punchT = -1; this.fistWait = 0; this.inReach = false; this.speed = 0; this.strafe = 0;
+    b.pos.x += (e.pos.x + dx / d * 2.3 - b.pos.x) * k; b.pos.z += (e.pos.z + dz / d * 2.3 - b.pos.z) * k;
+    game.arena.moveBody(b, dt, MOVE.gravity);
+    const at = e.eye.sub(this.eyePos), yaw = Math.atan2(-at.x, -at.z), pitch = Math.atan2(at.y + 0.5, Math.hypot(at.x, at.z));
+    this.yaw += Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)) * k; this.pitch += (pitch - this.pitch) * k;
+    this.view(dt);
   }
 
   // ------------------------------------------------------------- movement
@@ -111,7 +124,7 @@ export class Player {
         // drones: leap up at them
         const up = t.flies ? t.pos.y - 0.7 - b.pos.y : 0;
         if (t.flies) v.y = clamp(up * 14, -10, 16);
-        if (d > 1.5) { const s = Math.max(sp, FIST.lungeSpeed); v.x = dx / d * s; v.z = dz / d * s; }
+        if (d > (t.boss ? 2.4 : 1.5)) { const s = Math.max(sp, FIST.lungeSpeed); v.x = dx / d * s; v.z = dz / d * s; }
         else { v.x *= 0.5; v.z *= 0.5; if (Math.abs(up) < 0.8) this.lungeT = 0; }
       } else this.lungeT = 0;
       if (this.lungeT <= 0) { v.y = Math.min(v.y, 3); const s = Math.hypot(v.x, v.z), c = Math.max(MOVE.sprint, this.preLunge); if (s > c) { v.x *= c / s; v.z *= c / s; } }
@@ -206,9 +219,10 @@ export class Player {
     let best = null, score = 1e9;
     for (const e of game.enemies.list) {
       const dx = e.pos.x - eye.x, dz = e.pos.z - eye.z, d = Math.hypot(dx, dz);
-      if (d > range || Math.abs(e.pos.y - this.body.pos.y) > (e.flies ? 3.8 : 2)) continue;
+      const A = e.flies ? FIST.air : null;
+      if (d > (A ? A.lunge : range) || Math.abs(e.pos.y - this.body.pos.y) > (A ? A.up : 2)) continue;
       const dot = d < 0.8 ? 1 : (dx * a.x + dz * a.z) / (d * al);
-      if (dot < cone || d + (1 - dot) * 12 > score || !game.arena.canSee(eye, e.eye)) continue;
+      if (dot < (A ? A.cone : cone) || d + (1 - dot) * 12 > score || !game.arena.canSee(eye, e.eye)) continue;
       best = e; score = d + (1 - dot) * 12;
     }
     return best;
@@ -223,16 +237,17 @@ export class Player {
       this.preLunge = this.speed;
       this.power = FIST.damage + Math.max(0, this.speed - FIST.freeSpeed) * FIST.perSpeed;
       this.target = this.findTarget(game, FIST.lunge, 0.86);
-      if (this.target) this.lungeT = 0.26;
+      if (this.target) this.lungeT = this.target.flies ? 0.33 : 0.26;
       audio.swing();
     }
     if (this.punchT < 0) return;
     this.punchT += dt;
-    const end = FIST.windup + FIST.active + (this.target ? 0.12 : 0);
+    const end = FIST.windup + FIST.active + (this.target ? (this.target.flies ? 0.2 : 0.12) : 0);
     if (!this.punchHit && this.punchT >= FIST.windup + 0.05 && this.punchT <= end) {
       const hits = [...game.enemies.list].filter((e) => {
         const dx = e.pos.x - this.body.pos.x, dz = e.pos.z - this.body.pos.z, d = Math.hypot(dx, dz), a = this.aim, al = Math.hypot(a.x, a.z) || 1;
-        return d < FIST.reach && Math.abs(e.pos.y - this.body.pos.y) < 2 && (d < 1 || (dx * a.x + dz * a.z) / (d * al) > 0.55) && game.arena.canSee(this.eyePos, e.eye);
+        const A = e.flies ? FIST.air : null;
+        return d < (A ? A.reach : FIST.reach) && Math.abs(e.pos.y - this.body.pos.y) < (A ? A.tall : 2) && (d < 1 || (dx * a.x + dz * a.z) / (d * al) > (A ? 0.35 : 0.55)) && game.arena.canSee(this.eyePos, e.eye);
       });
       if (hits.length) this.land(hits, game);
       else if (this.punchT + dt > end) this.hitWall(game);
@@ -305,7 +320,7 @@ export class Player {
 
   // ------------------------------------------------------------- damage
   hurt(n, dir, game) {
-    if (this.dead) return;
+    if (this.dead || this.held) return;
     this.hp = Math.max(0, this.hp - n);
     this.hurtFlash = Math.min(1, this.hurtFlash + 0.45); this.shake = Math.max(this.shake, 0.4);
     // screen angle the shot came from (0 is ahead, clockwise)

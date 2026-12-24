@@ -9,17 +9,17 @@ import { Cyborg, MAT, box, group, clamp, rand, angleTo } from './enemies.js';
 
 // ---------- tuning ----------
 export const BOSS = {
-  hp: 3200, scale: 1.65, radius: 0.8, height: 3,
+  hp: 2500, scale: 1.65, radius: 0.8, height: 3,
   walk: 5,
-  armour: 0.25,                                 // damage that gets through from the front
+  armour: 0.35,                                 // damage that gets through from the front
   stunned: 1.15,                               // damage multiplier after it hits a wall
-  gap: [0.7, 1.5],                              // seconds between attacks
-  charge: { wind: 0.8, lock: 0.2, speed: 23, time: 1.5, damage: 25, stun: 2.3 },
-  slam: { range: 7.5, wind: 0.65, damage: 18, reach: 14, speed: 15, jump: 0.6 }, // jump over the ring
-  volley: { wind: 0.55, bursts: 3, gap: 0.34, fan: 5, spread: 0.13, speed: 27, damage: 7 },
+  gap: [1.0, 1.9],                              // seconds between attacks
+  charge: { wind: 0.8, lock: 0.2, speed: 23, time: 1.5, damage: 20, stun: 2.8 },
+  slam: { range: 7.5, wind: 0.65, damage: 14, reach: 14, speed: 13.5, jump: 0.6 }, // jump over the ring
+  volley: { wind: 0.55, bursts: 3, gap: 0.34, fan: 5, spread: 0.13, speed: 26, damage: 6 },
   shed: 210,                                    // drops parts each time it takes this much
   adds: [0.65, 0.35],                           // health left when help arrives
-  breakAt: 0.1, brokenHp: 220,                 // then it understands
+  breakAt: 0.1, brokenHp: 60,                 // then it understands
 };
 const HEAVY = retro(0x6e6470), GLOW = new THREE.MeshBasicMaterial();
 const SPOTS = [[1.64, 0.24, true], [1.25, 0.46, false], [0.85, 0.4, false], [0.4, 0.34, false]];
@@ -64,6 +64,9 @@ export class Boss extends Cyborg {
     if (!this.alive || this.act === 'wake' || this.act === 'idle') return false;
     const front = dir.x * -Math.sin(this.yaw) + dir.z * -Math.cos(this.yaw) < -0.15;
     const at = new THREE.Vector3(this.pos.x, this.pos.y + this.mid, this.pos.z).addScaledVector(dir, -0.9);
+    if (this.act === 'broken' && !this.canDie) { // he wants answers first: a punch grabs it instead
+      this.flash = 0.1; if (kind === 'fist') this.grabbed = true; return false;
+    }
     if (this.act === 'stunned') n *= BOSS.stunned;
     else if (front && this.act !== 'broken') { n *= BOSS.armour; audio.clang(this.pos); game.fx.sparks(at, dir.clone().negate(), 14, 7, COL.hot); game.map.armourHit?.(game); }
     this.hp -= n; this.flash = 0.1; this.shed += n;
@@ -84,7 +87,15 @@ export class Boss extends Cyborg {
   begin(a) { this.act = a; this.actT = 0; this.hitHim = false; }
 
   update(dt, game) {
-    if (this.act === 'broken') { this.fear = 1.3; super.update(dt, game); return; }
+    if (this.held) { // hanging from his fist
+      this.time += dt; this.flash -= dt; this.body.vel.set(0, 0, 0); this.state = 'cornered';
+      const w = Math.sin(this.time * 9) * 0.08;
+      this.pose = { aL: 1.5 + w, aR: 1.35 - w, fL: 1.5, fR: 1.6, zL: 0.35, zR: -0.35, lean: 0.12 + w * 0.3 };
+      this.crouch += (0.42 - this.crouch) * (1 - Math.exp(-dt * 8));
+      const hx = game.player.body.pos.x - this.pos.x, hz = game.player.body.pos.z - this.pos.z, f = Math.atan2(-hx, -hz);
+      this.yaw += angleTo(this.yaw, f) * (1 - Math.exp(-dt * 10)); this.animate(dt, f, 2); return;
+    }
+    if (this.act === 'broken') { this.pose = null; this.fear = 1.3; super.update(dt, game); return; }
     const p = game.player, pp = p.body.pos, v = this.body.vel;
     const dx = pp.x - this.pos.x, dz = pp.z - this.pos.z, dist = Math.hypot(dx, dz) || 1, facing = Math.atan2(-dx, -dz);
     this.time += dt; this.flash -= dt; this.actT += dt; this.stagger = 0; this.tell = 0;

@@ -1,5 +1,5 @@
 // Every sound is made here with Web Audio: no sound files.
-import { synth, VOICE } from './voice.js';
+import { synth, VOICE, VOICES } from './voice.js';
 
 let ctx = null, master = null, noiseBuf = null, crunch = null;
 let muted = false, talking = null;
@@ -101,16 +101,23 @@ export const audio = {
   thud(pos) { tone('sine', 90, 40, 0.8, 0.001, 0.15, { pos }); hiss(0.4, 0.001, 0.1, 'bandpass', 600, 2, { pos }); },
   door(pos) { hiss(0.5, 0.05, 0.6, 'bandpass', 420, 2, { pos }); tone('sawtooth', 60, 85, 0.25, 0.05, 0.5, { pos }); tone('sine', 70, 35, 0.7, 0.002, 0.2, { pos, when: 0.55 }); },
   gunDrop(pos) { for (const w of [0.3, 0.42, 0.5]) hiss(0.35, 0.001, 0.05, 'bandpass', 2100, 5, { pos, when: w }); },
-  // ---- the AI, over loudspeakers. The voice itself is made in voice.js.
+  // ---- speech. The voices are made in voice.js. The AI comes over loudspeakers;
+  // he speaks from inside your own head, close and clean.
   // Returns how long the line lasts, in seconds.
-  speak(text) {
-    const data = synth(text), secs = data.length / VOICE.rate;
+  speak(text, who = 'ai') {
+    const data = synth(text, VOICES[who]), secs = data.length / VOICE.rate;
     if (!ctx) return secs;
     this.hush();
     const b = ctx.createBuffer(1, data.length, VOICE.rate); b.copyToChannel(data, 0);
     const n = ctx.createBufferSource(), low = filt('highpass', 160), g = ctx.createGain(), echo = ctx.createDelay(1), back = ctx.createGain();
-    n.buffer = b; g.gain.value = 0.85; echo.delayTime.value = 0.17; back.gain.value = 0.24;
+    n.buffer = b; g.gain.value = who === 'him' ? 1.1 : 0.85; echo.delayTime.value = who === 'ai' ? 0.17 : 0.09; back.gain.value = who === 'ai' ? 0.24 : 0.1;
     n.connect(low).connect(g).connect(master); g.connect(echo).connect(back).connect(echo); back.connect(master);
+    if (who === 'him') { // round off the top, and double it slightly out of step: smooth, but not human
+      const soft = filt('lowpass', 4200, 0.5), twin = ctx.createDelay(0.1), drift = ctx.createOscillator(), depth = ctx.createGain(), mix = ctx.createGain();
+      twin.delayTime.value = 0.013; drift.frequency.value = 0.35; depth.gain.value = 0.0025; mix.gain.value = 0.55;
+      drift.connect(depth).connect(twin.delayTime); drift.start(); drift.stop(ctx.currentTime + secs + 1);
+      low.disconnect(); low.frequency.value = 70; low.connect(soft).connect(g); soft.connect(twin).connect(mix).connect(g);
+    }
     n.start(); talking = { n, g };
     return secs;
   },

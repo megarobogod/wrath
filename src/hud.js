@@ -12,12 +12,12 @@ export class Hud {
   set(key, value, fn) { if (this.last[key] !== value) { this.last[key] = value; fn(value); } }
   show(on) { this.hud.classList.toggle('hidden', !on); }
   // the AI's words, split over lines, along the bottom
-  subtitle(text) {
-    this.set('sub', text, () => {
+  subtitle(text, colour = '#ff6a50') {
+    this.set('sub', text && text + colour, () => {
       const rows = ['']; for (const w of text.split(' ')) { if ((rows.at(-1) + ' ' + w).length > 40) rows.push(''); rows[rows.length - 1] = (rows.at(-1) + ' ' + w).trim(); }
       this.subtitle_ ||= $('subtitle');
-      this.subtitle_.replaceChildren(...(text ? rows.map((r) => { const d = document.createElement('div'); d.dataset.px = 3; d.dataset.col = '#ff6a50'; setText(d, r); return d; }) : []));
-      this.subtitle_.classList.toggle('hidden', !text);
+      this.subtitle_.replaceChildren(...(text ? rows.map((r) => { const d = document.createElement('div'); d.dataset.px = 3; d.dataset.col = colour; setText(d, r); return d; }) : []));
+      this.subtitle_.classList.toggle('hidden', !text); this.subtitle_.style.borderColor = colour;
     });
   }
   // what to do next. secs 0 = until it changes

@@ -101,6 +101,7 @@ export class ViewModel {
       if (t < FIST.windup) back = smooth(t / FIST.windup);
       else { const u = t - FIST.windup; back = 1 - smooth(u / 0.04); out = smooth(u / 0.055) * (1 - smooth((u - 0.2) / 0.25)); }
     }
+    this.grip = lerp(this.grip || 0, p.held ? 1 : 0, 1 - Math.exp(-dt * 12)); out = Math.max(out, this.grip * 0.8);
     const slide = this.slide = lerp(this.slide || 0, p.sliding ? 1 : 0, e);
     const f = this.fist;
     f.position.set(-0.35 + out * 0.32 - back * 0.05 + bx + this.sx, -0.26 + out * 0.18 - back * 0.03 + by + this.sy + air + slide * 0.05 - this.drop - (1 - this.fistUp) * 0.7, -0.98 - out * 0.3 + back * 0.3);
@@ -113,7 +114,7 @@ export class ViewModel {
     const spin = p.gunT > 0 && p.shells > 0 ? smooth((since - 0.14) / 0.36) : 0;
     const re = p.reloadT > 0 ? 1 - p.reloadT / SHOTGUN.reload : 0, rl = p.reloadT > 0 ? smooth(re / 0.18) * (1 - smooth((re - 0.82) / 0.18)) : 0;
     const jolt = rl * Math.max(0, Math.sin(re * 6.283 * 6)) * 0.02, arc = Math.sin(spin * Math.PI);
-    this.arm.position.set(0.33 + bx + this.sx - out * -0.07, -0.3 + by + this.sy + air + this.kick * 0.05 + arc * 0.05 - rl * 0.13 + jolt - this.drop - out * 0.06 - (1 - this.gunUp) * 0.7, -0.7 + this.kick * 0.16 + out * 0.1);
+    this.arm.position.set(0.33 + bx + this.sx - out * -0.07, -0.3 + by + this.sy + air + this.kick * 0.05 + arc * 0.05 - rl * 0.13 + jolt - this.drop - out * 0.06 - (1 - this.gunUp) * 0.7 - this.grip * 0.12, -0.7 + this.kick * 0.16 + out * 0.1);
     this.arm.rotation.set(0.04 + this.kick * 0.5 + rl * 0.55, 0.05 + rl * 0.5, -slide * 0.35 + rl * 0.35);
     this.gun.rotation.x = spin * Math.PI * 2;
     this.lever.rotation.x = -Math.sin(spin * Math.PI) * 0.9;
